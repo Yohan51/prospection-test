@@ -178,6 +178,11 @@ a{color:inherit;text-decoration:none;}
 .bandeau-save b{color:#5c360a;}
 .bandeau-save .btn{margin-left:auto;}
 /* Liste des prospects en cartes (téléphone) */
+.adr-sug{position:absolute;left:0;right:0;top:100%;z-index:50;background:var(--blanc);border:1px solid var(--trait-fort);border-radius:var(--r-s);box-shadow:0 8px 24px rgba(10,30,50,.14);margin-top:4px;overflow:hidden;}
+.adr-sug button{display:block;width:100%;text-align:left;border:0;background:transparent;font:inherit;font-size:13.5px;padding:10px 12px;cursor:pointer;color:var(--encre);border-top:1px solid var(--trait);}
+.adr-sug button:first-child{border-top:0;}
+.adr-sug button.on,.adr-sug button:hover{background:var(--bleu-pale);}
+.adr-sug small{display:block;color:var(--gris);font-size:12px;margin-top:1px;}
 .lc-list{display:flex;flex-direction:column;gap:10px;padding:12px;}
 .lc{background:var(--blanc);border:1px solid var(--trait);border-radius:var(--r-m);padding:12px 14px;cursor:pointer;}
 .lc-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;}
@@ -2184,6 +2189,55 @@ function findDuplicate(nom,tel,email,adresse,ville,excludeId){
 }
 
 /* ── Formulaire prospect (création / édition) ── */
+/* ═══ Saisie d'adresse avec propositions (Base Adresse Nationale, via la Géoplateforme IGN, gratuite) ═══
+   Choisir une proposition remplit rue, code postal et ville, et garde la position GPS (carte, trajets). */
+const GEO_ADR='https://data.geopf.fr/geocodage/search';
+function brancherAdresse(p){
+  const inp=document.getElementById(p+'-adresse');if(!inp||inp._adr)return;inp._adr=true;
+  inp.setAttribute('autocomplete','off');inp.setAttribute('autocorrect','off');
+  const champ=inp.closest('.field')||inp.parentNode;champ.style.position='relative';
+  let boite=null,res=[],sel=-1,minut=null,ctl=null;
+  const fermer=()=>{if(boite){boite.remove();boite=null;}res=[];sel=-1;};
+  const choisir=f=>{
+    const pr=f.properties||{},[lng,lat]=(f.geometry&&f.geometry.coordinates)||[];
+    inp.value=pr.name||pr.label||inp.value;
+    const cp=document.getElementById(p+'-cp'),vi=document.getElementById(p+'-ville');
+    if(cp&&pr.postcode)cp.value=pr.postcode;if(vi&&pr.city)vi.value=pr.city;
+    if(lat&&lng){inp.dataset.lat=lat;inp.dataset.lng=lng;}
+    fermer();
+  };
+  const afficher=()=>{
+    if(boite){boite.remove();boite=null;}if(!res.length)return;
+    boite=document.createElement('div');boite.className='adr-sug';
+    res.forEach((f,i)=>{const pr=f.properties||{},b=document.createElement('button');b.type='button';
+      b.innerHTML=`${esc(pr.name||pr.label)}<small>${esc([pr.postcode,pr.city].filter(Boolean).join(' '))}</small>`;
+      b.onmousedown=e=>e.preventDefault();b.onclick=()=>choisir(f);boite.appendChild(b);});
+    champ.appendChild(boite);
+  };
+  inp.addEventListener('input',()=>{
+    delete inp.dataset.lat;delete inp.dataset.lng;clearTimeout(minut);
+    const q=inp.value.trim(),vi=(document.getElementById(p+'-ville')||{}).value||'';
+    if(q.length<4){fermer();return;}
+    minut=setTimeout(async()=>{
+      try{if(ctl)ctl.abort();ctl=new AbortController();
+        const u=`${GEO_ADR}?q=${encodeURIComponent(q+(vi&&!/\d{5}/.test(q)?' '+vi:''))}&autocomplete=1&index=address&limit=10&lat=48.957&lon=4.363`;
+        const j=await (await fetch(u,{signal:ctl.signal})).json();
+        /* Les adresses du secteur (moins de 80 km de Châlons) passent devant les homonymes du reste de la France */
+        const loin=f=>{const c=(f.geometry&&f.geometry.coordinates)||[0,0],dx=(c[0]-4.363)*73,dy=(c[1]-48.957)*111;return Math.hypot(dx,dy)>80?1:0;};
+        const tmp=(j.features||[]).filter(f=>f.properties).map((f,i)=>({f,i,l:loin(f)})).sort((a,b)=>a.l-b.l||a.i-b.i).slice(0,5).map(x=>x.f);
+        fermer();res=tmp;sel=-1;afficher();
+      }catch(e){}
+    },250);
+  });
+  inp.addEventListener('keydown',e=>{
+    if(!boite)return;const bs=[...boite.children];
+    if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();sel=(sel+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length;bs.forEach((b,i)=>b.classList.toggle('on',i===sel));}
+    else if(e.key==='Enter'&&sel>=0){e.preventDefault();choisir(res[sel]);}
+    else if(e.key==='Escape')fermer();
+  });
+  inp.addEventListener('blur',()=>setTimeout(fermer,150));
+}
+const coordsAdresse=p=>{const i=document.getElementById(p+'-adresse');return i&&i.dataset.lat?{lat:+i.dataset.lat,lng:+i.dataset.lng}:null;};
 function openLeadForm(editId){
   const l=editId?LEADS.find(x=>x.id===editId):null;
   const coms=vendeurs();
@@ -2215,6 +2269,7 @@ function openLeadForm(editId){
   const foot=`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
     <button class="btn btn-primary" onclick="submitLead(${editId||0})">${l?'Enregistrer':'Créer le prospect'}</button>`;
   openModal(l?'Modifier le prospect':'Nouveau prospect', l?esc(l.nom):'Saisissez les informations du prospect', body, foot);
+  brancherAdresse('lf');
 }
 
 function submitLead(editId){
@@ -2255,6 +2310,7 @@ function persistLead(editId){
     commercialId2:(val('lf-com2')&&val('lf-com2')!==val('lf-com'))?val('lf-com2'):null,
     notes:val('lf-notes').trim(),
   };
+  const pos=coordsAdresse('lf');if(pos)Object.assign(data,pos);
   if(editId){
     const l=LEADS.find(x=>x.id===editId);Object.assign(l,data);
     logAct('Prospect modifié',l.nom);toast('Prospect mis à jour.');
@@ -3573,13 +3629,15 @@ function openChantierForm(id){
     <div class="field"><label>Notes</label><textarea id="ct-notes" placeholder="Détails du chantier…">${c?esc(c.notes||''):''}</textarea></div>`;
   openModal(c?'Modifier le chantier':'Nouveau chantier','',body,
     `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="submitChantier(${id||0})">${c?'Enregistrer':'Créer'}</button>`,true);
+  brancherAdresse('ct');
 }
 function submitChantier(id){
   const client=val('ct-client').trim();if(!client){toast('Le client est obligatoire.','⚠️');return;}
   const data={client, adresse:val('ct-adresse').trim(), cp:val('ct-cp').trim(), ville:val('ct-ville').trim(),
     clientEmail:val('ct-email').trim(), clientTel:val('ct-tel').trim(), prestation:val('ct-prest'),
     montantHT:parseFloat(val('ct-montant'))||0, dureeEstimee:parseFloat(val('ct-duree'))||null, notes:val('ct-notes').trim()};
-  if(id){Object.assign(CHANTIERS.find(c=>c.id===id),data);logAct('Chantier modifié',client);}
+  const pos=coordsAdresse('ct');if(pos)Object.assign(data,pos);
+  if(id){const c0=CHANTIERS.find(c=>c.id===id);const adrChangee=c0.adresse!==data.adresse||c0.ville!==data.ville;Object.assign(c0,data);if(adrChangee&&!pos){c0.lat=null;c0.lng=null;queueGeocode(c0);}logAct('Chantier modifié',client);}
   else{const nc=newChantier(data);CHANTIERS.push(nc);queueGeocode(nc);logAct('Chantier créé',client);}
   saveStore();closeModal();renderChantiersListe();toast('Chantier enregistré.');
 }
