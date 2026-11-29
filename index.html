@@ -2238,6 +2238,38 @@ function brancherAdresse(p){
   inp.addEventListener('blur',()=>setTimeout(fermer,150));
 }
 const coordsAdresse=p=>{const i=document.getElementById(p+'-adresse');return i&&i.dataset.lat?{lat:+i.dataset.lat,lng:+i.dataset.lng}:null;};
+/* ═══ Civilité, prénom, nom ═══
+   Fiche : civilité + prénom + nom séparés. Affichage « Prénom NOM » (ou « M. NOM »),
+   SMS : « Bonjour Monsieur Dupont » — jamais « Bonjour DUPONT ». */
+const CIVILITES=[['M.','Monsieur'],['Mme','Madame'],['M. et Mme','Monsieur et Madame']];
+const majInit=w=>w?w.charAt(0).toLocaleUpperCase('fr-FR')+w.slice(1).toLocaleLowerCase('fr-FR'):'';
+function nomPropre(n){   /* « DUPONT-moreau de la tour » → « Dupont-Moreau de la Tour » */
+  const part=new Set(['de','du','des','la','le','d’',"d'"]);
+  return String(n||'').trim().split(/\s+/).map((m,i)=>i>0&&part.has(m.toLowerCase())?m.toLowerCase():m.split('-').map(x=>x.replace(/^(d['’])?(.*)$/i,(t,a,b)=>(a?a.toLowerCase():'')+majInit(b))).join('-')).join(' ');
+}
+function nomAffiche(civ,prenom,nomF){
+  const N=String(nomF||'').trim().toLocaleUpperCase('fr-FR'),P=String(prenom||'').trim().split(/\s+/).map(x=>x.split('-').map(majInit).join('-')).join(' ');
+  return P?`${P} ${N}`.trim():`${civ?civ+' ':''}${N}`.trim();
+}
+/* Ancien nom en un seul champ (fiches existantes, carte) → civilité / prénom / nom */
+function decouperNom(s){
+  let t=String(s||'').trim(),civ='';
+  const m=t.match(/^(m\.?\s*et\s*mme|monsieur\s+et\s+madame|mme|madame|mlle|m\.|mr\.?|monsieur)\s+(.*)$/i);
+  if(m){const c=m[1].toLowerCase().replace(/\s+/g,' ');civ=/et/.test(c)?'M. et Mme':/^(mme|madame|mlle)/.test(c)?'Mme':'M.';t=m[2].trim();}
+  const mots=t.split(/\s+/).filter(Boolean);
+  if(!civ&&mots.length>=2)return {civ,prenom:mots[0],nomF:mots.slice(1).join(' ')};
+  return {civ,prenom:'',nomF:t};
+}
+function identite(l){
+  if(l.nomF!==undefined)return {civ:l.civ||'',prenom:l.prenom||'',nomF:l.nomF||''};
+  return /^Porte /.test(l.nom||'')?{civ:'',prenom:'',nomF:''}:decouperNom(l.nom);
+}
+/* « Bonjour Monsieur Dupont » : uniquement si la civilité est connue */
+function salutation(l){
+  if(!l)return '';const id=identite(l),c=CIVILITES.find(x=>x[0]===id.civ);
+  if(!c)return '';
+  return ' '+c[1]+(id.nomF?' '+nomPropre(id.nomF):'');
+}
 function openLeadForm(editId){
   const l=editId?LEADS.find(x=>x.id===editId):null;
   const coms=vendeurs();
@@ -2245,9 +2277,14 @@ function openLeadForm(editId){
   const sel2=l?l.commercialId2:'';
   const comOptions=coms.map(c=>`<option value="${c.id}" ${sel1===c.id?'selected':''}>${esc(c.name)}${c.role==='direction'?' (direction)':''}</option>`).join('');
   const com2Options=`<option value="">— aucun —</option>`+coms.map(c=>`<option value="${c.id}" ${sel2===c.id?'selected':''}>${esc(c.name)}${c.role==='direction'?' (direction)':''}</option>`).join('');
+  const idt=l?identite(l):{civ:'',prenom:'',nomF:''};
   const body=`
     <div class="form-row">
-      <div class="field"><label>Nom du prospect *</label><input id="lf-nom" value="${l?esc(l.nom):''}" placeholder="Nom et prénom"></div>
+      <div class="field" style="max-width:150px"><label>Civilité</label><select id="lf-civ"><option value="">—</option>${CIVILITES.map(c=>`<option value="${c[0]}" ${idt.civ===c[0]?'selected':''}>${c[0]}</option>`).join('')}</select></div>
+      <div class="field"><label>Prénom</label><input id="lf-prenom" value="${esc(idt.prenom)}" placeholder="facultatif" autocapitalize="words"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Nom *</label><input id="lf-nomf" value="${esc(idt.nomF)}" placeholder="Nom de famille" autocapitalize="words"></div>
       <div class="field"><label>Téléphone</label><input id="lf-tel" value="${l?esc(l.tel):''}" placeholder="06 ..."></div>
     </div>
     <div class="field"><label>E-mail</label><input id="lf-email" type="email" value="${l?esc(l.email||''):''}" placeholder="facultatif"></div>
@@ -2273,8 +2310,8 @@ function openLeadForm(editId){
 }
 
 function submitLead(editId){
-  const nom=val('lf-nom').trim();
-  if(!nom){toast('Le nom est obligatoire.','⚠️');return;}
+  const nom=nomAffiche(val('lf-civ'),val('lf-prenom'),val('lf-nomf'));
+  if(!val('lf-nomf').trim()){toast('Le nom est obligatoire.','⚠️');return;}
   const tel=val('lf-tel').trim(), email=val('lf-email').trim(), adresse=val('lf-adresse').trim(), ville=val('lf-ville').trim();
   /* Anti-doublon (uniquement en création) */
   if(!editId){
@@ -2303,7 +2340,8 @@ function showDuplicateWarning(dup){
 
 function persistLead(editId){
   const data={
-    nom:val('lf-nom').trim(), tel:val('lf-tel').trim(), email:val('lf-email').trim(),
+    nom:nomAffiche(val('lf-civ'),val('lf-prenom'),val('lf-nomf')), civ:val('lf-civ'), prenom:val('lf-prenom').trim().split(/\s+/).filter(Boolean).map(x=>x.split('-').map(majInit).join('-')).join(' '), nomF:nomPropre(val('lf-nomf')),
+    tel:val('lf-tel').trim(), email:val('lf-email').trim(),
     adresse:val('lf-adresse').trim(), ville:val('lf-ville').trim(), cp:val('lf-cp').trim(),
     prestation:val('lf-prestation'), montant:parseFloat(val('lf-montant'))||0,
     source:val('lf-source'), commercialId:val('lf-com')||session.id,
@@ -3967,7 +4005,7 @@ function sendChantierReport(id){
   const c=CHANTIERS.find(x=>x.id===id);if(!c)return;
   const sujet=encodeURIComponent('Rapport de chantier — Sublime Toit');
   const corps=encodeURIComponent(
-`Bonjour ${c.client},
+`Bonjour${salutation(LEADS.find(x=>x.id===c.leadId))},
 
 Veuillez trouver ci-joint le rapport de votre chantier (${prest(c.prestation).label}) réalisé à ${c.adresse||''} ${c.ville||''}.
 
@@ -4951,9 +4989,11 @@ window.STP={
         if(sv.etape==='signe'){l.signedAt=String(sv.date||'').slice(0,10)||todayISO();l.montantHT=l.montant||0;}
         if(sv.etape==='perdu')l.lostReason=sv.raison||'Perdu';
       }
+      if(d.nom){const x=decouperNom(d.nom);Object.assign(l,{civ:x.civ,prenom:x.prenom,nomF:nomPropre(x.nomF),nom:nomAffiche(x.civ,x.prenom,x.nomF),_nomCarte:d.nom});}
       LEADS.push(l);logAct('Prospect créé depuis la carte',l.nom);
     }else{
-      if(d.nom)l.nom=d.nom;
+      /* Nom changé sur la carte (sans écraser une fiche déjà corrigée dans la plateforme) */
+      if(d.nom&&d.nom!==l._nomCarte&&(l.nomF===undefined||l._nomCarte!==undefined)){const x=decouperNom(d.nom);Object.assign(l,{civ:x.civ,prenom:x.prenom,nomF:nomPropre(x.nomF),nom:nomAffiche(x.civ,x.prenom,x.nomF),_nomCarte:d.nom});}
       ['tel','email','adresse','cp','ville'].forEach(k=>{if(d[k])l[k]=d[k];});
       if(d.lat){l.lat=d.lat;l.lng=d.lng;}
       if(presta!=='autre'&&(!l.prestation||l.prestation==='autre'))l.prestation=presta;
@@ -5037,7 +5077,7 @@ function devisARelancer(){
     .sort((a,b)=>joursSansNouvelles(b)-joursSansNouvelles(a));
 }
 function texteRelance(l){
-  const nom=l.nom&&!/^Porte /.test(l.nom)?' '+l.nom:'',p=l.prestation?prest(l.prestation).label.toLowerCase():'vos travaux';
+  const nom=salutation(l),p=l.prestation?prest(l.prestation).label.toLowerCase():'vos travaux';
   const n=(l.relances||[]).length;
   return n
     ?`Bonjour${nom}, je reviens vers vous concernant notre proposition pour ${p}. Si vous avez des questions ou souhaitez ajuster quelque chose, je peux passer vous voir ou vous appeler, comme vous préférez. Bonne journée, ${signatureSms()}`
@@ -5107,7 +5147,7 @@ function signatureSms(id){const m=teamMember(id||(session&&session.id));const pa
 const cleRdv=r=>`${r.date}|${r.heure||''}`;
 function texteSmsRdv(r,l,rappel,auto){
   const qui=auto?(r.commercialId||l.commercialId):null,signatureSms_=()=>signatureSms(qui);
-  const d=debutRdv(r),nom=l.nom&&!/^Porte /.test(l.nom)?' '+l.nom:'',adr=adrLead(l),lieu=adr?' au '+adr:'',h=`${d.getHours()}h${d.getMinutes()?String(d.getMinutes()).padStart(2,'0'):''}`;
+  const d=debutRdv(r),nom=salutation(l),adr=adrLead(l),lieu=adr?' au '+adr:'',h=`${d.getHours()}h${d.getMinutes()?String(d.getMinutes()).padStart(2,'0'):''}`;
   if(rappel){const q=auto?'le '+d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}):jourLocal(d)===jourLocal(new Date())?'aujourd’hui':'demain '+d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
     return `Bonjour${nom}, petit rappel : nous avons rendez-vous ${q} à ${h}${lieu}. Merci de répondre à ce SMS pour me confirmer votre présence. À bientôt, ${signatureSms_()}`;}
   const jour=d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
