@@ -2426,7 +2426,11 @@ function retirerDevis(leadId,devisId){
 }
 function deleteLead(id){
   const l=LEADS.find(x=>x.id===id);if(!l)return;
-  confirmModal('Supprimer le prospect','Supprimer définitivement le prospect « '+l.nom+' » ?',()=>{
+  const aVenir=RDVS.filter(r=>r.leadId===id&&!r.fait&&debutRdv(r)>new Date());
+  const note=aVenir.length?(agendaAbonne()
+      ?` Son rendez-vous à venir disparaîtra aussi de votre agenda « Sublime Toit » (sous 15 min environ).`
+      :` Attention : ${aVenir.length>1?'ses '+aVenir.length+' rendez-vous à venir seront supprimés':'son rendez-vous à venir sera supprimé'} de la plateforme, mais pas de votre agenda s’il y avait été ajouté avec le bouton « Calendrier » : supprimez-le aussi de l’agenda (ou abonnez votre agenda depuis « Mes données » pour que ce soit automatique).`):'';
+  confirmModal('Supprimer le prospect','Supprimer définitivement le prospect « '+l.nom+' » ?'+note,()=>{
     LEADS=LEADS.filter(x=>x.id!==id);
     RDVS=RDVS.filter(r=>r.leadId!==id);
     logAct('Prospect supprimé',l.nom);
