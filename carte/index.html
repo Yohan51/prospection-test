@@ -116,6 +116,8 @@ button { cursor: pointer; }
 .poignee { width: 40px; height: 5px; border-radius: 3px; background: var(--trait); margin: 2px auto 10px; }
 .entete { display: flex; align-items: flex-start; gap: 10px; }
 .entete h2 { flex: 1; min-width: 0; margin: 0; font: 700 24px/1.1 var(--f-titre); text-wrap: balance; }
+.b-copie { flex-shrink: 0; width: 38px; height: 38px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid #d9dfe6; border-radius: 10px; background: #fff; color: #5b6878; cursor: pointer; }
+.b-copie:active { background: #eef3f8; }
 .fermer { border: 0; background: var(--surface); width: 38px; height: 38px; border-radius: 10px; flex: none; display: grid; place-items: center; }
 .sous { color: var(--doux); font-size: 14px; margin: 4px 0 0; }
 .pile { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
@@ -792,7 +794,7 @@ function feuillePorte(p, neuf) {
   const ouvrirDetails = !p && !neuf.adr && !neuf.horsReseau;
   const MAX_H = 3, histoLi = histo ? histo.split('</li>').filter(Boolean).map(x => x + '</li>') : [];
   ouvrirFeuille(`
-    <div class="entete"><h2 id="f-titre">${esc(titre)}</h2>${BTN_FERMER}</div>
+    <div class="entete"><h2 id="f-titre">${esc(titre)}</h2>${p ? `<button class="b-copie" title="Copier l’adresse et le contact" aria-label="Copier" onclick="copierPorte('${p.id}')"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>` : ''}${BTN_FERMER}</div>
     <p class="sous">${p && p.origine === 'salon' ? `Prospect salon · ${p.horsCarte ? 'adresse non placée' : esc(court(p))} · ` : ''}${p ? '' : 'Nouvelle porte · '}${p && p.ville ? esc(p.ville) + ' · ' : ''}${p && p.horsCarte ? '' : pres}${p ? ` · ${p.visites.length} passage${p.visites.length > 1 ? 's' : ''}` : ''}</p>
     ${p && !p.horsCarte ? ligneZone(p.lat, p.lng) : ''}
     <div class="pile">
@@ -1843,6 +1845,14 @@ function texteFiche(p) {
   if (photosDe(p).length) L.push(`Photos : ${photosDe(p).length} (jointes si partagées, sinon dans l’appli)`);
   if (!p.horsCarte) L.push(`Itinéraire : ${lienPlans(p)}`);
   return L.join('\n');
+}
+// Icône « copier » de la fiche : adresse + nom + téléphone dans le presse-papiers
+function copierPorte(id) {
+  const p = etat.portes.find(x => x.id === id); if (!p) return;
+  const t = [nomClient(p), telClient(p), p.adresse].filter(Boolean).join('\n');
+  const ok = () => toast('Copié : ' + t.replace(/\n/g, ' · '));
+  const secours = () => { const a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); ok(); } catch (e) { toast('Copie impossible sur cet appareil'); } a.remove(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(ok, secours); else secours();
 }
 const sujetFiche = p => `Prospect ${(p.contact && p.contact.nom) || nomClient(p) || court(p)}${p.salon ? ' – ' + p.salon.nom : ''}`;
 const lienMail = (sujet, corps) => `mailto:${(etat.email || '').replace(/\s/g, '')}?subject=${encodeURIComponent(sujet)}&body=${encodeURIComponent(corps.replace(/\n/g, '\r\n'))}`;

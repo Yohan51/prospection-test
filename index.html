@@ -178,6 +178,10 @@ a{color:inherit;text-decoration:none;}
 .bandeau-save b{color:#5c360a;}
 .bandeau-save .btn{margin-left:auto;}
 /* Liste des prospects en cartes (téléphone) */
+.cp-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-left:6px;vertical-align:middle;border:1px solid var(--trait);border-radius:7px;background:var(--blanc);color:var(--gris);cursor:pointer;flex-shrink:0;}
+.cp-btn:hover{color:var(--bleu);border-color:var(--bleu);}
+.cp-btn.ok{color:var(--vert);border-color:var(--vert);}
+.cp-cell{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;}
 .adr-sug{position:absolute;left:0;right:0;top:100%;z-index:50;background:var(--blanc);border:1px solid var(--trait-fort);border-radius:var(--r-s);box-shadow:0 8px 24px rgba(10,30,50,.14);margin-top:4px;overflow:hidden;}
 .adr-sug button{display:block;width:100%;text-align:left;border:0;background:transparent;font:inherit;font-size:13.5px;padding:10px 12px;cursor:pointer;color:var(--encre);border-top:1px solid var(--trait);}
 .adr-sug button:first-child{border-top:0;}
@@ -2365,6 +2369,18 @@ function persistLead(editId){
 
 /* ── Détail d'un prospect ── */
 let _leadOuvert=null;
+/* Icône « copier » : met le texte dans le presse-papiers (coller ensuite dans un SMS, un mail, Waze…) */
+const ICONE_COPIE='<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const btnCopie=(t,titre)=>t?`<button type="button" class="cp-btn" title="${esc(titre||'Copier')}" aria-label="${esc(titre||'Copier')}" data-copie="${esc(encodeURIComponent(t))}" onclick="event.stopPropagation();copierDepuis(this)">${ICONE_COPIE}</button>`:'';
+function copierDepuis(b){
+  const t=decodeURIComponent(b.dataset.copie||'');if(!t)return;
+  const ok=()=>{b.classList.add('ok');setTimeout(()=>b.classList.remove('ok'),1200);toast('Copié : '+(t.length>40?t.slice(0,40)+'…':t),'📋');};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,()=>secours());else secours();
+  function secours(){const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy');ok();}catch(e){toast('Copie impossible sur cet appareil.','⚠️');}a.remove();}
+}
+function texteFicheLead(l){
+  return [l.nom,l.tel&&'Tél. : '+l.tel,l.email&&'E-mail : '+l.email,[l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),l.prestation&&'Prestation : '+prest(l.prestation).label].filter(Boolean).join('\n');
+}
 function openLeadDetail(id){
   const l=LEADS.find(x=>x.id===id);if(!l)return;_leadOuvert=id;
   const canSign=l.stage==='nego'||l.stage==='r2_fait'||l.stage==='devis';
@@ -2380,11 +2396,12 @@ function openLeadDetail(id){
       <div class="field"><label>Changer d'étape</label><select onchange="changeStage(${l.id},this.value)">${stageOpts}</select></div>
       <div class="field"><label>Montant HT (€)</label><input type="number" value="${l.montantHT||l.montant||0}" onchange="updateLeadField(${l.id},'montant',parseFloat(this.value)||0);if(LEADS.find(x=>x.id===${l.id}).stage==='signe')updateLeadField(${l.id},'montantHT',parseFloat(this.value)||0)"></div>
     </div>
-    <div class="sec-lbl" style="margin-top:8px">Coordonnées</div>
+    <div class="sec-lbl" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between">Coordonnées<span style="font-size:11px;text-transform:none;letter-spacing:0;font-weight:500;display:flex;align-items:center;color:var(--gris)">Tout copier${btnCopie(texteFicheLead(l),'Copier toute la fiche')}</span></div>
     <div class="tbl-wrap"><table><tbody>
-      <tr><td class="muted" style="width:120px">Téléphone</td><td class="t-main">${esc(l.tel)||'—'}</td></tr>
-      <tr><td class="muted">E-mail</td><td>${esc(l.email)||'—'}</td></tr>
-      <tr><td class="muted">Adresse</td><td>${esc(l.adresse)||'—'}<br><span class="muted">${esc(l.cp)} ${esc(l.ville)}</span></td></tr>
+      <tr><td class="muted" style="width:120px">Nom</td><td><div class="cp-cell"><span class="t-main">${esc(l.nom)}</span>${btnCopie(l.nom,'Copier le nom')}</div></td></tr>
+      <tr><td class="muted">Téléphone</td><td><div class="cp-cell"><span class="t-main">${esc(l.tel)||'—'}</span>${btnCopie(l.tel,'Copier le téléphone')}</div></td></tr>
+      <tr><td class="muted">E-mail</td><td><div class="cp-cell"><span>${esc(l.email)||'—'}</span>${btnCopie(l.email,'Copier l’e-mail')}</div></td></tr>
+      <tr><td class="muted">Adresse</td><td><div class="cp-cell"><span>${esc(l.adresse)||'—'}<br><span class="muted">${esc(l.cp)} ${esc(l.ville)}</span></span>${btnCopie([l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),'Copier l’adresse')}</div></td></tr>
       <tr><td class="muted">Prestation</td><td>${prestDot(l.prestation)}${esc(prest(l.prestation).label)}</td></tr>
       <tr><td class="muted">Source</td><td>${esc(srcLabel(l.source))}${l.porteId?' <span class="chip chip-bleu" style="font-size:10px">depuis la carte</span>':''}</td></tr>
       ${l.besoinsCarte?`<tr><td class="muted">Besoins notés</td><td>${esc(l.besoinsCarte)}</td></tr>`:''}
