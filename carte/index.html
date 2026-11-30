@@ -3320,7 +3320,10 @@ $('#f-import').onchange = async e => {
     const src = JSON.parse(await file.text());
     if (src.app !== 'carte-prospection' || !Array.isArray(src.portes)) throw new Error('ce fichier ne vient pas de la carte de prospection');
     const r = fusionner(src);
+    // Dans la plateforme : les portes devenues prospects sont créées tout de suite (marquées « reprise de la carte »)
+    if (PF) { enregistrerLocal(); clearTimeout(minuteriePf); importEnCours = true; try { envoyerPlateforme(); } finally { importEnCours = false; } }
     sauver(); dessiner(); fermerFeuille();
+    if (PF) { let n = 0; try { n = etat.portes.filter(p => p.leadId && !p.supprime).length; } catch (e2) {} toast(`Import : ${r.ajouts} porte${r.ajouts > 1 ? 's' : ''} ajoutée${r.ajouts > 1 ? 's' : ''}, ${r.majs} mise${r.majs > 1 ? 's' : ''} à jour — ${n} prospect${n > 1 ? 's' : ''} dans la plateforme`); return; }
     toast(`Import${src.par ? ' de ' + src.par : ''} : ${r.ajouts} ajout${r.ajouts > 1 ? 's' : ''}, ${r.majs} mise${r.majs > 1 ? 's' : ''} à jour`);
   } catch (err) { toast('Import impossible : ' + err.message); }
 };
@@ -3491,9 +3494,9 @@ function donneesPlateforme(p) {
     lat: p.horsCarte ? null : p.lat, lng: p.horsCarte ? null : p.lng, besoins: besoinsDe(p), source: sourcePlateforme(p),
     etat: p.statut, note: (der && der.note) || '', auteur: p.auteur || etat.moi,
     suivi: (sv => sv ? { etape: sv.etape, date: sv.date, montant: (derniereEtape(p, 'signe', 'devis') || {}).montant || 0, raison: sv.raison || '' } : null)(suiviDe(p).slice(-1)[0]),
-    r1: r1.date ? { date: r1.date, heure: r1.heure || '18:00', duree: r1.duree || 60, note: r1.besoin || '' } : null };
+    r1: r1.date ? { date: r1.date, heure: r1.heure || '18:00', duree: r1.duree || 60, note: r1.besoin || '' } : null, importe: importEnCours };
 }
-let minuteriePf;
+let minuteriePf, importEnCours = false;
 function pousserPlateforme() { if (!PF) return; clearTimeout(minuteriePf); minuteriePf = setTimeout(envoyerPlateforme, 300); }
 function envoyerPlateforme() {
   let change = false;

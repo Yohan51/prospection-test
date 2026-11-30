@@ -5009,6 +5009,8 @@ window.STP={
       let r=RDVS.find(x=>x.leadId===l.id&&x.type==='R1'&&x.porte);
       if(!r){r={id:SEQ.rdv++,leadId:l.id,type:'R1',commercialId:l.commercialId,fait:false,porte:true};RDVS.push(r);logAct('R1 pris sur le terrain',l.nom);}
       r.date=d.r1.date;r.heure=d.r1.heure||'18:00';r.duree=d.r1.duree||60;if(d.r1.note)r.compteRendu=d.r1.note;
+      /* Reprise de la vraie carte : ses SMS sont déjà gérés par l'ancien relais → pas de double envoi ; R1 passé = fait */
+      if(d.importe){const k=cleRdv(r);if(!smsFait(r,'sms'))r.sms={cle:k,envoye:Date.now(),par:'carte'};if(!smsFait(r,'rappel'))r.rappel={cle:k,envoye:Date.now(),par:'carte'};if(debutRdv(r)<new Date())r.fait=true;}
     }
     saveStore();
     return l.id;
