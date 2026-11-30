@@ -3344,6 +3344,44 @@ $('#b-menu').onclick = (demande) => {
   });
 };
 // Sauvegarde de la plateforme : même contenu que « Partager par fichier », et fusion au retour
+/* ───────── RGPD : portes sans contact depuis longtemps → données personnelles retirées ───────── */
+// On garde la position, l'adresse, les dates et les statuts (pour ne pas re-frapper à l'aveugle) ; on retire noms, téléphones, e-mails, notes et photos.
+// Seules les données antérieures à l'anonymisation sont retirées : un nouveau contact pris plus tard est gardé.
+function nettoyerPorte(p, quand) {
+  const q = p.anonymise = quand || maintenant(), avant = x => !x || String(x) <= q;
+  for (const k of ['contact', 'aRappeler', 'prepR1', 'prepR2', 'smsR1', 'smsR2', 'rappelR1', 'rappelR2']) if (p[k] && avant(p[k].maj)) delete p[k];
+  delete p.smsAnciennes;
+  if (p.r1 && avant(p.r1.cree)) { const r = p.r1, g = {}; for (const k of ['date', 'heure', 'duree', 'besoin', 'cree', 'par']) if (r[k] !== undefined) g[k] = r[k]; g.nom = ''; p.r1 = g; }
+  p.visites = (p.visites || []).map(v => avant(v.date) ? { date: v.date, statut: v.statut, auteur: v.auteur, canal: v.canal } : v);
+  if (p.suivi) p.suivi = p.suivi.map(e => { if (!avant(e.date)) return e; const x = Object.assign({}, e); delete x.note; if (x.rdv) { x.rdv = Object.assign({}, x.rdv); delete x.rdv.note; } return x; });
+  for (const ph of p.photos || []) if (!ph.supprime && avant(ph.date)) { ph.supprime = true; ph.maj = maintenant(); }
+}
+function dernierContactPorte(p) {
+  const d = [p.cree, p.r1 && p.r1.date, p.r1 && p.r1.cree, p.contact && p.contact.maj, ...(p.visites || []).map(v => v.date), ...(p.suivi || []).map(e => e.date)];
+  return d.filter(Boolean).map(x => String(x).slice(0, 10)).sort().pop() || '';
+}
+function aDesDonneesPerso(p) {
+  const r = p.r1 || {};
+  return !!(r.nom || r.tel || r.email || p.contact || p.aRappeler || p.prepR1 || p.prepR2 || (p.photos || []).some(x => !x.supprime)
+    || (p.visites || []).some(v => v.note) || (p.suivi || []).some(e => e.note || (e.rdv && e.rdv.note)));
+}
+// Pour la plateforme : dernier contact de chaque porte, et celles arrivées à échéance (hors clients signés)
+window.rgpdPortes = limite => {
+  const dernier = {}, aEcheance = [];
+  for (const p of etat.portes) {
+    if (p.supprime) continue;
+    const d = dernierContactPorte(p); dernier[p.id] = d;
+    if (!aDesDonneesPerso(p) || (p.suivi || []).some(e => e.etape === 'signe')) continue;
+    if (d && d < limite) aEcheance.push({ id: p.id, dernier: d, adresse: p.adresse || '', nom: (p.r1 && p.r1.nom) || (p.contact && p.contact.nom) || (p.aRappeler && p.aRappeler.nom) || '' });
+  }
+  return { dernier, aEcheance };
+};
+window.rgpdAnonymiser = ids => {
+  const quand = maintenant(); let n = 0;
+  for (const p of etat.portes) if (ids.includes(p.id)) { nettoyerPorte(p, quand); p.maj = quand; n++; }
+  if (n) { sauver(); dessiner(); }
+  return n;
+};
 window.exportPourPlateforme = () => ({ app: 'carte-prospection', version: 1, par: etat.moi, exporteLe: maintenant(), chantiers: etat.chantiers, portes: etat.portes.map(p => Object.assign({}, p, { photos: undefined })), rues: etat.rues || {}, besoinsListe: etat.besoinsListe || null, salons: salons(), besoinsListeMaj: etat.besoinsListeMaj || '' });
 window.fusionnerDepuisPlateforme = src => { if (!src || src.app !== 'carte-prospection' || !Array.isArray(src.portes)) throw new Error('pas de carte dans ce fichier'); const r = fusionner(src); sauver(); dessiner(); return r; };
 async function exporter() {
@@ -3413,6 +3451,7 @@ function fusionner(src) {
     for (const e of p.suivi || []) if (!vusE.has(cleE(e))) (loc.suivi = loc.suivi || []).push(e);
     if (loc.suivi) loc.suivi.sort((a, b) => a.date < b.date ? -1 : 1);
     if (p.maj > loc.maj) { loc.supprime = !!p.supprime; loc.maj = p.maj; }
+    if (p.anonymise || loc.anonymise) nettoyerPorte(loc, [loc.anonymise, p.anonymise].filter(Boolean).sort().pop());
     if (loc.visites.length !== avant || !!loc.supprime !== etaitSupprime || (loc.suivi || []).length !== avantSuivi || photosChangees) majs++;
   }
   for (const [k, o] of Object.entries(src.objectifs || {})) {

@@ -1383,12 +1383,17 @@ function fusionnerEtat(e){
       if(s&&(s.maj||0)>=(rr.maj||0))continue;
       const lr=parId.get(k);
       if(!lr){const copie=JSON.parse(JSON.stringify(rr));arr.push(copie);parId.set(k,copie);n++;}
+      else if(col==='LEADS'&&!rr.anonymise!==!lr.anonymise){   /* RGPD : une fiche anonymisée le reste, quel que soit l'appareil */
+        if((rr.maj||0)>(lr.maj||0))remplacerContenu(lr,JSON.parse(JSON.stringify(rr)));
+        anonymiserLead(lr,rr.anonymise||lr.anonymise);lr.maj=Math.max(rr.maj||0,lr.maj||0)+1;n++;
+      }
       else if((rr.maj||0)>(lr.maj||0)){
         if(col==='LEADS'&&_r1&&_r1.leadId===lr.id)continue;   /* fiche R1 ouverte : on attend qu'elle soit fermée */
         remplacerContenu(lr,JSON.parse(JSON.stringify(rr)));n++;
       }
     }
   }
+  for(const r of RDVS)if(r.compteRendu){const l=LEADS.find(x=>x.id===r.leadId);if(l&&l.anonymise)r.compteRendu='';}
   const mg=e.MAJ_GLOBAL||{};
   for(const g of GLOBAUX_SYNC){
     if(e[g]&&(mg[g]||0)>(MAJ_GLOBAL[g]||0)){
@@ -4664,10 +4669,103 @@ VIEWS.reglages=function(){
         ${synchroActive()?'':`<button class="btn btn-outline" onclick="resetData()">Recharger les données de démo</button>`}
       </div>
     </div></div>
+    ${carteRgpd()}
     <div class="card"><div class="card-hd"><div><h3>Journal d'activité</h3><div class="sub">Traçabilité des actions</div></div></div>
       <div class="card-bd flush">${journalList(30)}</div></div>`;
 };
-VIEW_AFTER.reglages=function(){renderStagesEditor();};
+VIEW_AFTER.reglages=function(){renderStagesEditor();majCompteRgpd();};
+
+/* ─────────── RGPD : purge des prospects sans contact ───────────
+   Réglage commun à toute l'équipe (PILOTAGE.rgpd), visible et modifiable par la direction seulement.
+   Rien n'est effacé sans validation : la liste des fiches à échéance est proposée, la direction confirme.
+   « Anonymiser » = on retire nom, téléphone, e-mail, adresse précise, notes, photos, fiche R1 et devis ;
+   on garde ville, étape, montant, prestation et dates pour les statistiques. */
+const RGPD_DELAIS=[12,24,36],RGPD_DEFAUT=36,NOM_ANONYME='Prospect anonymisé';
+function reglageRgpd(){const r=PILOTAGE.rgpd||{};return {actif:!!r.actif,mois:RGPD_DELAIS.includes(r.mois)?r.mois:RGPD_DEFAUT};}
+function changerRgpd(ch){
+  if(!session||session.role!=='direction')return;
+  PILOTAGE.rgpd=Object.assign(reglageRgpd(),ch,{par:session.name,le:todayISO()});
+  logAct(ch.actif===true?'Purge RGPD activée':ch.actif===false?'Purge RGPD désactivée':'Délai RGPD modifié',reglageRgpd().mois+' mois');
+  saveStore();go('reglages');
+}
+function limiteRgpd(mois){const d=new Date();d.setMonth(d.getMonth()-mois);return d.toISOString().slice(0,10);}
+function dernierContactLead(l,portes){
+  const d=[l.createdAt,l.etapeDepuis,l.devisDate,l.signedAt,...(l.relances||[]).map(r=>r.le),...RDVS.filter(r=>r.leadId===l.id).map(r=>r.date),l.porteId&&portes&&portes[l.porteId]];
+  return d.filter(Boolean).map(x=>String(x).slice(0,10)).sort().pop()||'';
+}
+function leadProtege(l){return !!(stage(l.stage).won||l.signedAt||CHANTIERS.some(c=>c.leadId===l.id));}
+async function listeRgpd(){
+  const {mois}=reglageRgpd(),limite=limiteRgpd(mois);
+  let carte=null;try{const w=await carteEnFond();if(w&&w.rgpdPortes)carte=w.rgpdPortes(limite);}catch(e){}
+  const portes=carte?carte.dernier:{};
+  const leads=LEADS.filter(l=>!l.anonymise&&!leadProtege(l)).map(l=>({l,dernier:dernierContactLead(l,portes)})).filter(x=>x.dernier&&x.dernier<limite);
+  /* Une porte suit sa fiche : on ne touche pas à la porte d'un prospect récent ou signé */
+  const parPorte=new Map(LEADS.filter(l=>l.porteId).map(l=>[l.porteId,l]));
+  const idsLeads=new Set(leads.map(x=>x.l.id));
+  const portesAE=carte?carte.aEcheance.filter(p=>{const l=parPorte.get(p.id);return !l||idsLeads.has(l.id)||l.anonymise;}):[];
+  for(const x of leads)if(x.l.porteId&&carte&&!portesAE.some(p=>p.id===x.l.porteId)&&carte.dernier[x.l.porteId]!==undefined)portesAE.push({id:x.l.porteId,dernier:x.dernier,adresse:x.l.adresse||'',nom:x.l.nom,suitFiche:true});
+  return {mois,limite,leads,portes:portesAE,carteLue:!!carte};
+}
+function carteRgpd(){
+  if(!session||session.role!=='direction')return'';
+  const {actif,mois}=reglageRgpd(),r=PILOTAGE.rgpd||{};
+  const delais=RGPD_DELAIS.map(m=>`<option value="${m}" ${m===mois?'selected':''}>${m/12} an${m>12?'s':''} sans contact</option>`).join('');
+  return `<div class="card"><div class="card-hd"><div><h3>Protection des données (RGPD)</h3><div class="sub">Purge des prospects sans contact depuis longtemps</div></div>
+      <span class="chip ${actif?'chip-vert':'chip-gris'}">${actif?'Activée':'Désactivée'}</span></div>
+    <div class="card-bd">
+      <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:12px">Les fiches des prospects <b>non signés</b> sans contact depuis le délai choisi sont proposées à l’anonymisation : nom, téléphone, e-mail, adresse précise, notes, photos, fiche R1 et devis sont retirés ; ville, étape, montant et dates restent pour les statistiques. Sur la carte, la porte garde sa position et ses passages, sans nom ni note.<br><b>Rien n’est effacé sans votre validation.</b> Les clients signés et les chantiers ne sont jamais concernés.</p>
+      <div class="flex gap" style="flex-wrap:wrap;align-items:center">
+        <div class="field" style="margin:0;min-width:200px"><select id="rgpd-mois" aria-label="Délai" onchange="changerRgpd({mois:+this.value})">${delais}</select></div>
+        ${actif?`<button class="btn btn-primary" id="rgpd-voir" onclick="openRgpd()">Voir les fiches à échéance…</button>
+          <button class="btn btn-outline" onclick="changerRgpd({actif:false})">Désactiver la purge</button>`
+          :`<button class="btn btn-primary" onclick="changerRgpd({actif:true})">Activer la purge</button>`}
+      </div>
+      ${r.le?`<p class="muted" style="font-size:12px;margin-top:10px">Dernier changement : ${esc(r.par||'')} le ${esc(fmtDate(r.le))}${r.purge?` · dernière purge le ${esc(fmtDate(r.purge.le))} (${r.purge.n} fiche${r.purge.n>1?'s':''})`:''}</p>`:''}
+    </div></div>`;
+}
+async function majCompteRgpd(){
+  const b=document.getElementById('rgpd-voir');if(!b)return;
+  b.textContent='Recherche des fiches à échéance…';
+  const x=await listeRgpd(),n=x.leads.length+x.portes.filter(p=>!p.suitFiche&&!x.leads.some(y=>y.l.porteId===p.id)).length;
+  if(b.isConnected)b.textContent=n?`Voir les ${n} fiche${n>1?'s':''} à échéance…`:'Aucune fiche à échéance';
+}
+async function openRgpd(){
+  if(!session||session.role!=='direction')return;
+  openModal('Fiches à échéance','Recherche…','<p class="muted">Lecture des prospects et de la carte…</p>','');
+  const x=await listeRgpd();
+  const portesSeules=x.portes.filter(p=>!x.leads.some(y=>y.l.porteId===p.id));
+  const total=x.leads.length+portesSeules.length;
+  const ligne=(t,s,d)=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--bord,#e5e9ef)"><div><div class="t-main">${esc(t)}</div><div class="t-sub">${esc(s)}</div></div><div class="t-sub" style="white-space:nowrap">${esc(fmtDate(d))}</div></div>`;
+  const corps=total?`<p style="font-size:13px;color:var(--ardoise);margin-bottom:10px">Sans contact depuis le <b>${esc(fmtDate(x.limite))}</b> (${x.mois/12} an${x.mois>12?'s':''}). Colonne de droite : dernier contact.</p>
+      ${x.leads.length?`<div class="sec-lbl">Prospects (${x.leads.length})</div>`+x.leads.sort((a,b)=>a.dernier<b.dernier?-1:1).map(y=>ligne(y.l.nom,[stage(y.l.stage).label,y.l.ville].filter(Boolean).join(' · '),y.dernier)).join(''):''}
+      ${portesSeules.length?`<div class="sec-lbl" style="margin-top:14px">Portes de la carte (${portesSeules.length})</div>`+portesSeules.map(p=>ligne(p.nom||'Porte',p.adresse,p.dernier)).join(''):''}
+      ${x.carteLue?'':'<p class="muted" style="font-size:12px;margin-top:10px">⚠️ La carte n’a pas pu être lue : seules les fiches prospects sont listées.</p>'}`
+    :`<p style="font-size:13px;color:var(--ardoise)">Aucune fiche sans contact depuis le ${esc(fmtDate(x.limite))}. Rien à faire.</p>`;
+  openModal('Fiches à échéance',total?`${total} fiche${total>1?'s':''} à anonymiser`:'Tout est à jour',corps,
+    `<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>${total?`<button class="btn btn-danger" onclick="lancerPurgeRgpd()">Anonymiser ${total>1?'ces '+total+' fiches':'cette fiche'}</button>`:''}`);
+}
+function anonymiserLead(l,quand){
+  const garder=['id','stage','createdAt','signedAt','montant','montantHT','tva','prestation','source','commercialId','commercialId2','ville','cp','porteId','lostReason','etapeDepuis','_etapeVue','devisDate','type','besoinsCarte','maj','majPar'];
+  const g={};for(const k of garder)if(l[k]!==undefined)g[k]=l[k];
+  if(l.relances)g.relances=l.relances.map(r=>({le:r.le}));
+  Object.assign(g,{nom:NOM_ANONYME,civ:'',prenom:'',nomF:'',tel:'',email:'',adresse:'',notes:'',lat:null,lng:null,anonymise:quand||todayISO()});
+  remplacerContenu(l,g);
+  for(const r of RDVS)if(r.leadId===l.id&&r.compteRendu)r.compteRendu='';
+}
+async function lancerPurgeRgpd(){
+  if(!session||session.role!=='direction')return;
+  const x=await listeRgpd(),total=x.leads.length+x.portes.filter(p=>!x.leads.some(y=>y.l.porteId===p.id)).length;
+  if(!total){closeModal();return;}
+  if(!confirm(`Anonymiser ${total} fiche${total>1?'s':''} ?\n\nNoms, téléphones, e-mails, adresses, notes et photos seront retirés sur tous les appareils. C’est définitif.`))return;
+  const quand=todayISO();
+  for(const {l} of x.leads){const ancien=l.nom;anonymiserLead(l,quand);for(const j of JOURNAL)if(j.cible===ancien)j.cible=NOM_ANONYME;}
+  let nPortes=0;try{const w=await carteEnFond();if(w&&w.rgpdAnonymiser)nPortes=w.rgpdAnonymiser(x.portes.map(p=>p.id));}catch(e){console.warn(e);}
+  PILOTAGE.rgpd=Object.assign(reglageRgpd(),PILOTAGE.rgpd,{purge:{le:quand,n:total,par:session.name}});
+  logAct('Purge RGPD',`${x.leads.length} prospect(s), ${nPortes} porte(s) anonymisés`);
+  saveStore();closeModal();toast(`${total} fiche${total>1?'s':''} anonymisée${total>1?'s':''}.`,'🔒');
+  if(synchroActive())synchroniser();
+  go('reglages');
+}
 
 function renderStagesEditor(){
   const box=document.getElementById('stages-editor');if(!box)return;
@@ -4992,7 +5090,9 @@ window.STP={
   },
   /* Une porte intéressée, un R1 ou un prospect de salon → prospect de la plateforme (créé ou mis à jour) */
   recevoirPorte(d){
-    let l=LEADS.find(x=>x.porteId===d.porteId);
+    let l=LEADS.find(x=>x.porteId===d.porteId&&!x.anonymise);
+    /* Porte d'un prospect anonymisé (RGPD) : rien ne revient, sauf un nouveau contact → nouvelle fiche */
+    if(!l&&!(d.nom||d.tel||d.email)&&LEADS.some(x=>x.porteId===d.porteId&&x.anonymise))return;
     if(!l&&(d.nom||d.tel||d.email)){
       const dup=findDuplicate(d.nom,d.tel,d.email,d.adresse,d.ville,0);
       if(dup&&!dup.lead.porteId){l=dup.lead;l.porteId=d.porteId;logAct('Prospect relié à une porte de la carte',l.nom);}
