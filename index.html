@@ -2378,6 +2378,12 @@ function copierDepuis(b){
   if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,()=>secours());else secours();
   function secours(){const a=document.createElement('textarea');a.value=t;a.setAttribute('readonly','');a.style.position='fixed';a.style.opacity='0';document.body.appendChild(a);a.select();try{document.execCommand('copy');ok();}catch(e){toast('Copie impossible sur cet appareil.','⚠️');}a.remove();}
 }
+/* Google Earth sur l'adresse : vue 3D inclinée sur la toiture si la position GPS est connue, sinon recherche de l'adresse */
+function lienEarth(l){
+  if(l.lat&&l.lng)return `https://earth.google.com/web/@${(+l.lat).toFixed(6)},${(+l.lng).toFixed(6)},120a,180d,35y,0h,45t,0r`;
+  const q=[l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+  return q?'https://earth.google.com/web/search/'+encodeURIComponent(q):'';
+}
 function texteFicheLead(l){
   return [l.nom,l.tel&&'Tél. : '+l.tel,l.email&&'E-mail : '+l.email,[l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),l.prestation&&'Prestation : '+prest(l.prestation).label].filter(Boolean).join('\n');
 }
@@ -2401,7 +2407,7 @@ function openLeadDetail(id){
       <tr><td class="muted" style="width:120px">Nom</td><td><div class="cp-cell"><span class="t-main">${esc(l.nom)}</span>${btnCopie(l.nom,'Copier le nom')}</div></td></tr>
       <tr><td class="muted">Téléphone</td><td><div class="cp-cell"><span class="t-main">${esc(l.tel)||'—'}</span>${btnCopie(l.tel,'Copier le téléphone')}</div></td></tr>
       <tr><td class="muted">E-mail</td><td><div class="cp-cell"><span>${esc(l.email)||'—'}</span>${btnCopie(l.email,'Copier l’e-mail')}</div></td></tr>
-      <tr><td class="muted">Adresse</td><td><div class="cp-cell"><span>${esc(l.adresse)||'—'}<br><span class="muted">${esc(l.cp)} ${esc(l.ville)}</span></span>${btnCopie([l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),'Copier l’adresse')}</div></td></tr>
+      <tr><td class="muted">Adresse</td><td><div class="cp-cell">${lienEarth(l)?`<a href="${esc(lienEarth(l))}" target="_blank" rel="noopener" title="Voir dans Google Earth" style="color:var(--bleu);text-decoration:none">${esc(l.adresse)||esc(l.ville)}<br><span class="muted">${esc(l.cp)} ${esc(l.ville)}</span><br><span style="font-size:11.5px;font-weight:600">🌍 Voir dans Google Earth</span></a>`:'<span>—</span>'}${btnCopie([l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),'Copier l’adresse')}</div></td></tr>
       <tr><td class="muted">Prestation</td><td>${prestDot(l.prestation)}${esc(prest(l.prestation).label)}</td></tr>
       <tr><td class="muted">Source</td><td>${esc(srcLabel(l.source))}${l.porteId?' <span class="chip chip-bleu" style="font-size:10px">depuis la carte</span>':''}</td></tr>
       ${l.besoinsCarte?`<tr><td class="muted">Besoins notés</td><td>${esc(l.besoinsCarte)}</td></tr>`:''}
