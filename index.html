@@ -1381,7 +1381,16 @@ function fusionnerEtat(e){
       if(!rr||rr.id==null)continue;
       const k=String(rr.id),s=supprLoc.get(col+':'+k);
       if(s&&(s.maj||0)>=(rr.maj||0))continue;
-      const lr=parId.get(k);
+      const lr=parId.get(k),commAvant=col==='LEADS'&&lr?lr.commentaires:null;
+      if(col==='LEADS'&&lr&&(rr.commentaires||commAvant)&&!rr.anonymise&&!lr.anonymise&&!(_r1&&_r1.leadId===lr.id)){
+        const u=unionCommentaires(commAvant,rr.commentaires),eu=JSON.stringify(u);
+        const ilManque=eu!==JSON.stringify(rr.commentaires||[]),changeLocal=eu!==JSON.stringify(commAvant||[]),plusRecent=(rr.maj||0)>(lr.maj||0);
+        if(plusRecent)remplacerContenu(lr,JSON.parse(JSON.stringify(rr)));
+        lr.commentaires=u;
+        if(ilManque)lr.maj=Math.max(rr.maj||0,lr.maj||0)+1;   /* l'autre appareil n'a pas tout : on lui renverra */
+        if(changeLocal||plusRecent)n++;
+        continue;
+      }
       if(!lr){const copie=JSON.parse(JSON.stringify(rr));arr.push(copie);parId.set(k,copie);n++;}
       else if(col==='LEADS'&&!rr.anonymise!==!lr.anonymise){   /* RGPD : une fiche anonymisée le reste, quel que soit l'appareil */
         if((rr.maj||0)>(lr.maj||0))remplacerContenu(lr,JSON.parse(JSON.stringify(rr)));
@@ -2409,6 +2418,7 @@ function openLeadDetail(id){
       <div class="field"><label>Changer d'étape</label><select onchange="changeStage(${l.id},this.value)">${stageOpts}</select></div>
       <div class="field"><label>Montant HT (€)</label><input type="number" value="${l.montantHT||l.montant||0}" onchange="updateLeadField(${l.id},'montant',parseFloat(this.value)||0);if(LEADS.find(x=>x.id===${l.id}).stage==='signe')updateLeadField(${l.id},'montantHT',parseFloat(this.value)||0)"></div>
     </div>
+    ${['devis','nego'].includes(l.stage)?htmlSuiviLead(l):''}
     <div class="sec-lbl" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between">Coordonnées<span style="font-size:11px;text-transform:none;letter-spacing:0;font-weight:500;display:flex;align-items:center;color:var(--gris)">Tout copier${btnCopie(texteFicheLead(l),'Copier toute la fiche')}</span></div>
     <div class="tbl-wrap"><table><tbody>
       <tr><td class="muted" style="width:120px">Nom</td><td><div class="cp-cell"><span class="t-main">${esc(l.nom)}</span>${btnCopie(l.nom,'Copier le nom')}</div></td></tr>
@@ -2421,6 +2431,7 @@ function openLeadDetail(id){
       <tr><td class="muted">${leadCommercials(l).length>1?'Commerciaux':'Commercial'}</td><td>${leadCommercials(l).length?leadCommercials(l).map(id=>{const m=teamMember(id);return m?esc(m.name):'—';}).join(' + '):'—'}${leadCommercials(l).length>1?' <span class="chip chip-bleu" style="font-size:10px">CA 50/50</span>':''}</td></tr>
     </tbody></table></div>
     ${l.notes?`<div class="sec-lbl" style="margin-top:14px">Notes</div><p style="font-size:13px;color:var(--ardoise);white-space:pre-wrap">${esc(l.notes)}</p>`:''}
+    ${['devis','nego'].includes(l.stage)?'':htmlSuiviLead(l)}
     <div class="sec-lbl" style="margin-top:16px">Fiche R1 <span class="muted" style="font-weight:400">(relevé de visite)</span></div>
     <div class="card" style="margin:0"><div class="card-bd flex items-center" style="justify-content:space-between;gap:12px;flex-wrap:wrap">
       <div><div class="t-main">Relevé de première visite</div><div class="t-sub" style="margin-top:4px"><span class="chip ${r1st.cls}">${r1st.cls?'<span class="dot"></span>':''}${esc(r1st.txt)}</span></div></div>
@@ -4690,7 +4701,7 @@ function changerRgpd(ch){
 }
 function limiteRgpd(mois){const d=new Date();d.setMonth(d.getMonth()-mois);return d.toISOString().slice(0,10);}
 function dernierContactLead(l,portes){
-  const d=[l.createdAt,l.etapeDepuis,l.devisDate,l.signedAt,...(l.relances||[]).map(r=>r.le),...RDVS.filter(r=>r.leadId===l.id).map(r=>r.date),l.porteId&&portes&&portes[l.porteId]];
+  const d=[l.createdAt,l.etapeDepuis,l.devisDate,l.signedAt,...(l.relances||[]).map(r=>r.le),...(l.commentaires||[]).map(c=>c.le),...RDVS.filter(r=>r.leadId===l.id).map(r=>r.date),l.porteId&&portes&&portes[l.porteId]];
   return d.filter(Boolean).map(x=>String(x).slice(0,10)).sort().pop()||'';
 }
 function leadProtege(l){return !!(stage(l.stage).won||l.signedAt||CHANTIERS.some(c=>c.leadId===l.id));}
@@ -5195,10 +5206,10 @@ function rdvsJournee(dec){
    avec un SMS de relance déjà écrit. Chaque relance (SMS ou appel) remet le compteur à zéro. */
 const RELANCE_JOURS=7, RELANCE_MAX=3;
 const joursDepuis=d=>d?Math.max(0,Math.floor((Date.now()-new Date(d))/86400000)):0;
-function derniereNouvelle(l){const r=(l.relances||[]).slice(-1)[0];return [l.etapeDepuis||l.devisDate||l.createdAt,r&&r.le].filter(Boolean).sort().pop();}
+function derniereNouvelle(l){const r=(l.relances||[]).slice(-1)[0],c=commentairesActifs(l)[0];return [l.etapeDepuis||l.devisDate||l.createdAt,r&&r.le,c&&c.le].filter(Boolean).sort().pop();}
 const joursSansNouvelles=l=>joursDepuis(derniereNouvelle(l));
 function devisARelancer(){
-  return myLeads().filter(l=>['devis','nego'].includes(l.stage)&&(l.relances||[]).length<RELANCE_MAX&&joursSansNouvelles(l)>=RELANCE_JOURS)
+  return myLeads().filter(l=>['devis','nego'].includes(l.stage)&&!rappelEnCours(l)&&(l.relances||[]).length<RELANCE_MAX&&joursSansNouvelles(l)>=RELANCE_JOURS)
     .sort((a,b)=>joursSansNouvelles(b)-joursSansNouvelles(a));
 }
 function texteRelance(l){
@@ -5221,6 +5232,87 @@ function relancerSms(id){
   setTimeout(majJournee,400);
 }
 function relanceFaite(id){noterRelance(id,'appel');majJournee();toast('Relance notée : prochain rappel dans '+RELANCE_JOURS+' jours.','✓');}
+/* ─────────── Suivi des échanges (commentaires datés + rappel) ───────────
+   l.commentaires = [{id, le, par, texte, rappel:'AAAA-MM-JJ'?, rappelFait?, supprime?}]
+   Fusion entre appareils : union par id (un commentaire supprimé reste marqué « supprime »). */
+const MODELES_SUIVI=[['📞','Appelé'],['📵','Pas de réponse, message laissé'],['🏦','Attend un financement'],['🤔','Réfléchit, compare des devis'],['👥','Doit en parler en famille'],['📅','À rappeler']];
+function unionCommentaires(a,b){
+  const m=new Map();
+  for(const c of [...(a||[]),...(b||[])]){if(!c||!c.id)continue;const x=m.get(c.id);
+    if(!x){m.set(c.id,Object.assign({},c));continue;}
+    if(c.supprime){x.supprime=true;x.texte='';}if(c.rappelFait&&!x.rappelFait)x.rappelFait=c.rappelFait;}
+  return [...m.values()].sort((x,y)=>String(x.le).localeCompare(String(y.le))||String(x.id).localeCompare(String(y.id)));
+}
+const commentairesActifs=l=>(l.commentaires||[]).filter(c=>!c.supprime).sort((x,y)=>String(y.le).localeCompare(String(x.le)));
+const rappelEnCours=l=>commentairesActifs(l).find(c=>c.rappel&&!c.rappelFait)||null;
+function dateRappelTxt(d){const j=Math.round((new Date(d+'T00:00')-new Date(todayISO()+'T00:00'))/864e5);
+  return j<0?`en retard (${fmtDate(d)})`:j===0?'aujourd’hui':j===1?'demain':'le '+fmtDate(d);}
+function htmlSuiviLead(l){
+  const liste=commentairesActifs(l);
+  return `<div class="sec-lbl" style="margin-top:14px">Suivi des échanges${liste.length?` (${liste.length})`:''}</div>
+    <div class="card" style="margin:0 0 6px"><div class="card-bd">
+      <div class="flex gap" style="flex-wrap:nowrap;overflow-x:auto;margin:0 -4px 8px;padding:0 4px 4px;-webkit-overflow-scrolling:touch;scrollbar-width:none">${MODELES_SUIVI.map(([i,t],k)=>`<button type="button" class="btn btn-outline btn-sm" style="white-space:nowrap;flex:none" onclick="modeleSuivi(${k})">${i} ${esc(t)}</button>`).join('')}</div>
+      <div class="field" style="margin-bottom:8px"><textarea id="sv-texte" rows="2" placeholder="Ex. : appelé ce matin, attend la réponse de sa banque…"></textarea></div>
+      <div class="flex gap" style="flex-wrap:wrap;align-items:flex-end">
+        <div class="field" style="margin:0"><label>À rappeler le <span class="muted" style="font-weight:400">(facultatif)</span></label><input type="date" id="sv-rappel" min="${todayISO()}"></div>
+        <button class="btn btn-primary btn-sm" style="margin-bottom:2px" onclick="ajouterCommentaire(${l.id})">Ajouter</button>
+      </div>
+    </div></div>
+    ${liste.map(c=>{const m=teamMember(c.par);return `<div style="padding:9px 2px;border-bottom:1px solid var(--nuage)">
+      <div class="flex" style="justify-content:space-between;gap:8px;align-items:flex-start">
+        <div class="t-sub">${fmtDateTime(c.le)}${m?' · '+esc(m.name.split(' ')[0]):''}</div>
+        ${c.par===session.id||session.role==='direction'?`<button class="ic-btn" title="Supprimer ce commentaire" onclick="supprimerCommentaire(${l.id},'${c.id}')">${icon('trash',14)}</button>`:''}
+      </div>
+      ${c.texte?`<div style="font-size:13.5px;white-space:pre-wrap;margin-top:2px">${esc(c.texte)}</div>`:''}
+      ${c.rappel?`<div style="margin-top:5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="chip ${c.rappelFait?'chip-gris':c.rappel<=todayISO()?'chip-rouge':'chip-ambre'}">🔔 ${c.rappelFait?'Rappelé':'À rappeler '+dateRappelTxt(c.rappel)}</span>
+        ${c.rappelFait?'':`<button class="btn btn-ghost btn-sm" onclick="rappelFait(${l.id},'${c.id}',true)">✓ Fait</button>`}</div>`:''}
+    </div>`;}).join('')}`;
+}
+function modeleSuivi(k){
+  const z=document.getElementById('sv-texte'),t=MODELES_SUIVI[k][1];if(!z)return;
+  const d=new Date().toLocaleDateString('fr-FR',{day:'numeric',month:'long'});
+  z.value=(t==='À rappeler'?'À rappeler : ':t==='Appelé'?`Appelé le ${d} : `:t+'. ')+z.value;
+  z.focus();z.setSelectionRange(z.value.length,z.value.length);
+  if(t==='À rappeler'){const r=document.getElementById('sv-rappel');if(r&&r.showPicker)try{r.showPicker();}catch(e){}}
+}
+function ajouterCommentaire(id){
+  const l=LEADS.find(x=>x.id===id);if(!l)return;
+  const texte=val('sv-texte').trim(),rappel=val('sv-rappel');
+  if(!texte&&!rappel){toast('Écrivez un commentaire ou choisissez une date de rappel.','⚠️');return;}
+  /* Un nouveau rappel remplace l'ancien encore ouvert */
+  const ancien=rappelEnCours(l);if(rappel&&ancien)ancien.rappelFait=new Date().toISOString();
+  (l.commentaires=l.commentaires||[]).push(Object.assign({id:'c'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),le:new Date().toISOString(),par:session.id,texte},rappel?{rappel}:{}));
+  logAct('Suivi ajouté',l.nom);saveStore();
+  toast(rappel?`Noté. Rappel ${dateRappelTxt(rappel)}.`:'Commentaire ajouté.','💬');
+  openLeadDetail(id);
+}
+function supprimerCommentaire(id,cid){
+  const l=LEADS.find(x=>x.id===id),c=l&&(l.commentaires||[]).find(x=>x.id===cid);if(!c)return;
+  if(!confirm('Supprimer ce commentaire ?'))return;
+  c.supprime=true;c.texte='';saveStore();openLeadDetail(id);
+}
+function rappelFait(id,cid,rouvrir){
+  const l=LEADS.find(x=>x.id===id),c=l&&(l.commentaires||[]).find(x=>x.id===cid);if(!c)return;
+  c.rappelFait=new Date().toISOString();saveStore();
+  if(rouvrir)openLeadDetail(id);else majJournee();
+  toast('Rappel fait. Pensez à noter la suite sur la fiche.','✓');
+}
+function rappelsDus(){
+  return myLeads().map(l=>({l,c:rappelEnCours(l)})).filter(x=>x.c&&x.c.rappel<=todayISO()).sort((a,b)=>a.c.rappel.localeCompare(b.c.rappel));
+}
+function htmlRappels(){
+  const liste=rappelsDus();if(!liste.length)return'';
+  return `<div class="sec-lbl" style="margin-top:18px">À rappeler (${liste.length})</div>${liste.slice(0,8).map(({l,c})=>{
+    const tel=String(l.tel||'').replace(/[^+\d]/g,'');
+    return `<div class="rl-item"><div class="t-main" style="cursor:pointer" onclick="openLeadDetail(${l.id})">${esc(l.nom)}<span class="rl-j">${dateRappelTxt(c.rappel)}</span></div>
+      <div class="t-sub">${esc(stage(l.stage).label)}${l.montant?' · '+fmtMoney(l.montant)+' HT':''}</div>
+      ${c.texte?`<div style="font-size:13px;margin-top:4px;white-space:pre-wrap">${esc(c.texte)}</div>`:''}
+      <div class="flex gap" style="flex-wrap:wrap;margin-top:8px">
+        ${tel?`<a class="btn btn-primary btn-sm" href="tel:${esc(tel)}">📞 Appeler</a>`:''}
+        <button class="btn btn-outline btn-sm" onclick="openLeadDetail(${l.id})">Noter la suite</button>
+        <button class="btn btn-outline btn-sm" onclick="rappelFait(${l.id},'${c.id}')">✓ Fait</button>
+      </div></div>`;}).join('')}`;
+}
 function htmlRelances(){
   const liste=devisARelancer();if(!liste.length)return'';
   return `<div class="sec-lbl" style="margin-top:18px">Devis à relancer (${liste.length})</div>${liste.slice(0,5).map(l=>{
@@ -5262,7 +5354,7 @@ function htmlJourneePf(){
           ${(ld.devis||[]).length?`<button class="btn btn-outline btn-sm" onclick="ouvrirDevisPdf(${ld.id})">Devis PDF</button>`:''}
         </div></div></div>`;
   }).join('');
-  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?'':htmlRelances()}`,
+  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?'':htmlRappels()+htmlRelances()}`,
     `<button class="btn btn-outline btn-sm" onclick="go('agenda')">Agenda</button>`);
 }
 
