@@ -2450,7 +2450,8 @@ function openLeadDetail(id){
     <div class="sec-lbl" style="margin-top:16px">Devis Interfast</div>
     ${htmlDevisLead(l)}
     <div class="sec-lbl" style="margin-top:16px">Photos du dossier <span class="muted" style="font-weight:400">(visite, toiture, devis…)</span></div>
-    ${photoStrip('lead',l.id,'photos')}`;
+    ${photoStrip('lead',l.id,'photos')}
+    ${l.porteId?'<div id="ph-porte"></div>':''}`;
   const canDelete=session.role==='direction'||leadCommercials(l).includes(session.id);
   let foot=`${canDelete?`<button class="btn btn-danger btn-sm" onclick="deleteLead(${l.id})">Supprimer</button>`:''}
     <span style="flex:1"></span>
@@ -2458,6 +2459,26 @@ function openLeadDetail(id){
     <button class="btn btn-outline" onclick="openLeadForm(${l.id})">Modifier</button>`;
   if(canSign && !l.interfastRef) foot+=`<button class="btn btn-success" onclick="openSignForm(${l.id})">Marquer signé</button>`;
   openModal(l.nom, esc(l.ville)+' · '+fmtMoney(l.montant), body, foot, true);
+  if(l.porteId)remplirPhotosPorte(l.id,l.porteId);
+}
+/* Photos prises à la porte sur la carte : affichées dans la fiche, lues directement dans la carte (pas de copie) */
+let _urlsPorte=[];
+async function remplirPhotosPorte(id,porteId){
+  let w=null;try{w=await carteEnFond();}catch(e){}
+  if(!w||!w.photosPorte)return;
+  let ph=[];try{ph=await w.photosPorte(porteId);}catch(e){console.warn(e);}
+  const z=document.getElementById('ph-porte');if(!z||_leadOuvert!==id||!ph.length)return;
+  _urlsPorte.forEach(u=>URL.revokeObjectURL(u));_urlsPorte=[];
+  ph.sort((a,b)=>!a.blob-!b.blob);
+  const vig=ph.map(x=>{
+    if(!x.blob)return `<div class="photo-thumb" title="Photo pas encore reçue sur cet appareil" style="display:flex;align-items:center;justify-content:center;background:var(--nuage);color:var(--ardoise);font-size:11px;text-align:center;padding:4px">Pas encore<br>reçue</div>`;
+    const u=URL.createObjectURL(x.blob);_urlsPorte.push(u);
+    const t=[x.date?fmtDate(String(x.date).slice(0,10)):'',x.auteur].filter(Boolean).join(' · ');
+    return `<div class="photo-thumb"><img src="${u}" alt="Photo de la porte" title="${esc(t)}" onclick="showLightbox('${u}')"></div>`;
+  }).join('');
+  z.innerHTML=`<div class="sec-lbl" style="margin-top:14px">Photos prises à la porte <span class="muted" style="font-weight:400">(carte · ${ph.length})</span></div>
+    <div class="photo-strip">${vig}</div>
+    <p class="muted" style="font-size:11.5px;margin-top:6px">Pour en ajouter ou en retirer : <a href="#" onclick="stpVoirPorte('${esc(porteId)}');return false" style="color:var(--bleu)">ouvrir la porte sur la carte</a>.</p>`;
 }
 
 /* ═══ DEVIS INTERFAST (PDF joint à la fiche) ═══
@@ -3948,7 +3969,7 @@ function photoTarget(ctx,id,field){
 /* Bande de vignettes réutilisable */
 function photoStrip(ctx,id,field){
   const arr=photoTarget(ctx,id,field).arr();
-  const canAdd=session.role!=='commercial';
+  const canAdd=session.role!=='commercial'||ctx==='lead';   /* commerciaux : photos du dossier prospect ; chantiers réservés aux autres rôles */
   return `<div class="photo-strip">
     ${arr.map((src,i)=>`<div class="photo-thumb"><img src="${src}" onclick="showLightboxIdx('${ctx}',${id},'${field}',${i})">${canAdd?`<button class="photo-del" onclick="removePhotoCtx('${ctx}',${id},'${field}',${i})">×</button>`:''}</div>`).join('')}
     ${canAdd?`<label class="photo-add">${icon('camera',22)}<span>Ajouter</span><input type="file" accept="image/*" capture="environment" style="display:none" onchange="addPhotoCtx('${ctx}',${id},'${field}',event)"></label>`:''}
