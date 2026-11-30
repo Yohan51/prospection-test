@@ -915,12 +915,12 @@ const cleSms = x => `${x.p.id}|${x.cle}`;
 function texteSms(x) {
   const { p, rdv } = x, d = dateR1(rdv);
   if (x.rappel) {
-    const nom = nomClient(p), adr = adresseRdv(p).replace(/\s+/g, ' ').trim();
+    const nom = salutationCarte(p), adr = adresseRdv(p).replace(/\s+/g, ' ').trim();
     const heure = `${d.getHours()}h${d.getMinutes() ? pad(d.getMinutes()) : ''}`;
     const quandRdv = jourCle(d) === jourCle(new Date()) ? 'aujourd’hui' : 'demain ' + d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
     return `Bonjour${nom ? ' ' + nom : ''}, petit rappel : nous avons rendez-vous ${quandRdv} à ${heure}${adr ? ' au ' + adr : ''}. Merci de répondre à ce SMS pour me confirmer votre présence. À bientôt, ${SIGNATURE_SMS}`;
   }
-  const nom = nomClient(p);
+  const nom = salutationCarte(p);
   const jour = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   const heure = `${d.getHours()}h${d.getMinutes() ? pad(d.getMinutes()) : ''}`;
   const adr = adresseRdv(p).replace(/\s+/g, ' ').trim();
@@ -1017,15 +1017,41 @@ function texteR1(r) {
   const jour = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   return `${jour.charAt(0).toUpperCase() + jour.slice(1)} à ${(r.heure || '18:00').replace(':', 'h')}`;
 }
+// Civilité / prénom / nom séparés (SMS : « Bonjour Madame Petit »)
+const CIVS = ['M.', 'Mme', 'M. et Mme'];
+function decouperNomCarte(s) {
+  let t = String(s || '').trim(), civ = '';
+  const m = t.match(/^(m\.?\s*et\s*mme|monsieur\s+et\s+madame|mme|madame|mlle|m\.|mr\.?|monsieur)\s+(.*)$/i);
+  if (m) { const c = m[1].toLowerCase(); civ = /et/.test(c) ? 'M. et Mme' : /^(mme|madame|mlle)/.test(c) ? 'Mme' : 'M.'; t = m[2].trim(); }
+  const mots = t.split(/\s+/).filter(Boolean);
+  if (!civ && mots.length >= 2) return { civ, prenom: mots[0], nomF: mots.slice(1).join(' ') };
+  return { civ, prenom: '', nomF: t };
+}
+// « Madame Petit » pour les SMS ; rien si la civilité n'est pas connue (jamais « Bonjour PETIT »)
+function salutationCarte(p) {
+  const r = Object.assign({}, p.contact || {}, p.aRappeler || {}, p.r1 || {});
+  const x = r.nomF !== undefined ? { civ: r.civ || '', nomF: r.nomF || '' } : decouperNomCarte(r.nom);
+  const longue = { 'M.': 'Monsieur', 'Mme': 'Madame', 'M. et Mme': 'Monsieur et Madame' }[x.civ];
+  if (!longue) return '';
+  const nf = String(x.nomF || '').trim().toLowerCase().replace(/(^|[\s-])(\S)/g, (m, a, b) => a + b.toUpperCase());
+  return longue + (nf ? ' ' + nf : '');
+}
+const majMots = t => String(t || '').trim().toLowerCase().replace(/(^|[\s-])(\S)/g, (m, a, b) => a + b.toUpperCase());
+const nomComplet = (civ, prenom, nomF) => [civ, majMots(prenom), majMots(nomF)].filter(Boolean).join(' ');
 function feuilleR1(p, apres) {
   const r = Object.assign({}, p.contact ? { nom: p.contact.nom, tel: p.contact.tel } : {}, p.aRappeler ? { nom: p.aRappeler.nom, tel: p.aRappeler.tel } : {}, p.r1 || {});
   const demain = new Date(Date.now() + 864e5);
   const derniereNote = [...p.visites].reverse().find(v => v.note && v.canal !== 'salon' && v.canal !== 'direct');
+  const idr = r.nomF !== undefined ? { civ: r.civ || '', prenom: r.prenom || '', nomF: r.nomF || '' } : decouperNomCarte(r.nom);
   ouvrirFeuille(`
     <div class="entete"><h2 id="f-titre">${r.date ? 'Modifier le R1' : 'R1 pris 🎉'}</h2>${BTN_FERMER}</div>
     <p class="sous">${esc(court(p))}${p.ville ? ' · ' + esc(p.ville) : ''}</p>
     <div class="pile">
-      <label class="champ">Nom du client<input id="r-nom" value="${esc(r.nom || '')}" placeholder="ex. M. et Mme Martin" autocomplete="off"></label>
+      <div class="champ" style="gap:8px">Civilité<div class="puces" id="r-civ">${CIVS.map(c => `<button class="puce" data-civ="${c}" aria-pressed="${c === idr.civ}">${c}</button>`).join('')}</div></div>
+      <div class="grille2">
+        <label class="champ">Prénom<input id="r-prenom" value="${esc(idr.prenom)}" placeholder="facultatif" autocomplete="off" autocapitalize="words"></label>
+        <label class="champ">Nom<input id="r-nom" value="${esc(idr.nomF)}" placeholder="ex. Martin" autocomplete="off" autocapitalize="words"></label>
+      </div>
       <label class="champ">Téléphone<input id="r-tel" type="tel" value="${esc(r.tel || '')}" placeholder="06 12 34 56 78" autocomplete="off"></label>
       <div class="grille2">
         <label class="champ">Date<input id="r-date" type="date" value="${esc(r.date || isoLocal(demain))}"></label>
@@ -1038,11 +1064,13 @@ function feuilleR1(p, apres) {
       ${PF ? '<span class="sous" style="margin:-4px 0 0">Le SMS de confirmation et l’ajout au calendrier se font depuis la fiche du prospect.</span>' : ''}
       <div class="ligne-btns"><button class="b2" id="r-ok">Enregistrer seulement</button><button class="b2" id="r-plus-tard">Plus tard</button></div>
     </div>`, f => {
-    let duree = r.duree || 60;
+    let duree = r.duree || 60, civ = idr.civ;
+    f.querySelectorAll('[data-civ]').forEach(b => b.onclick = () => { civ = civ === b.dataset.civ ? '' : b.dataset.civ; f.querySelectorAll('[data-civ]').forEach(x => x.setAttribute('aria-pressed', x.dataset.civ === civ)); });
     brancherBesoins(f, p);
     f.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { duree = +b.dataset.m; f.querySelectorAll('[data-m]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
     const lire = () => ({
-      nom: f.querySelector('#r-nom').value.trim(), tel: f.querySelector('#r-tel').value.trim(),
+      nom: nomComplet(civ, f.querySelector('#r-prenom').value, f.querySelector('#r-nom').value), civ, prenom: majMots(f.querySelector('#r-prenom').value), nomF: majMots(f.querySelector('#r-nom').value),
+      tel: f.querySelector('#r-tel').value.trim(),
       date: f.querySelector('#r-date').value, heure: f.querySelector('#r-heure').value || '18:00', duree,
       besoin: f.querySelector('#r-besoin').value.trim(), cree: r.cree || maintenant(), par: etat.moi,
     });
@@ -2327,16 +2355,24 @@ function dansZone(lat, lng) {
   return polys.some(p => dansAnneau(lng, lat, p[0]) && !p.slice(1).some(t => dansAnneau(lng, lat, t)));
 }
 let derniereErreurTrajet = '';
+// Durée ou distance renvoyée par un calculateur : nombre, texte « 12.5 » ou « 0:12:30 »
+function nombreTrajet(v) {
+  if (typeof v === 'string' && /^\d+:\d{1,2}(:\d{1,2})?$/.test(v.trim())) { const p = v.trim().split(':').map(Number); return p[0] * 60 + p[1] + (p[2] || 0) / 60; }
+  const n = typeof v === 'number' ? v : parseFloat(v);
+  return Number.isFinite(n) ? n : NaN;
+}
 async function trajet(lat, lng) {
   const k = `${reglageZone.lat.toFixed(4)},${reglageZone.lng.toFixed(4)}>${(+lat).toFixed(4)},${(+lng).toFixed(4)}`;
-  if (trajetsCache[k]) return trajetsCache[k];
+  const c = trajetsCache[k];
+  if (c && Number.isFinite(c.min) && Number.isFinite(c.km)) return c;
+  if (c) delete trajetsCache[k];   // ancienne valeur illisible
   const dep = `${reglageZone.lng},${reglageZone.lat}`, arr = `${lng},${lat}`, erreurs = [];
   // Plusieurs calculateurs, du plus rapide au plus lent ; le premier qui répond gagne
   const essais = [
     ['IGN', async () => { const j = await geo(`https://data.geopf.fr/navigation/itineraire?resource=bdtopo-osrm&profile=car&optimization=fastest&start=${dep}&end=${arr}&geometryFormat=geojson&distanceUnit=kilometer&timeUnit=minute`, 20000);
-      return j.distance != null && j.duration != null ? { min: +j.duration, km: +j.distance, coords: j.geometry && j.geometry.coordinates } : null; }],
+      return { min: nombreTrajet(j.duration), km: nombreTrajet(j.distance), coords: j.geometry && j.geometry.coordinates }; }],
     ['IGN Valhalla', async () => { const j = await geo(`https://data.geopf.fr/navigation/itineraire?resource=bdtopo-valhalla&profile=car&optimization=fastest&start=${dep}&end=${arr}&geometryFormat=geojson&distanceUnit=kilometer&timeUnit=minute`, 20000);
-      return j.distance != null && j.duration != null ? { min: +j.duration, km: +j.distance, coords: j.geometry && j.geometry.coordinates } : null; }],
+      return { min: nombreTrajet(j.duration), km: nombreTrajet(j.distance), coords: j.geometry && j.geometry.coordinates }; }],
     ['OSRM', async () => { const j = await geo(`https://router.project-osrm.org/route/v1/driving/${dep};${arr}?overview=full&geometries=geojson`, 20000);
       const r = j.routes && j.routes[0]; return r ? { min: r.duration / 60, km: r.distance / 1000, coords: r.geometry && r.geometry.coordinates } : null; }],
   ];
@@ -2344,6 +2380,7 @@ async function trajet(lat, lng) {
     try {
       const r = await essai();
       if (!r) { erreurs.push(nom + ' : réponse vide'); continue; }
+      if (!Number.isFinite(r.min) || !Number.isFinite(r.km) || r.min < 0) { erreurs.push(nom + ' : durée illisible'); continue; }
       const t = { min: Math.round(r.min), km: Math.round(r.km * 10) / 10, coords: r.coords ? r.coords.map(c => [c[1], c[0]]) : null };
       const cles = Object.keys(trajetsCache); if (cles.length > 400) delete trajetsCache[cles[0]];
       trajetsCache[k] = { min: t.min, km: t.km };
@@ -2355,7 +2392,7 @@ async function trajet(lat, lng) {
   derniereErreurTrajet = erreurs.join(' · ');
   return null;
 }
-const dureeTxt = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m / 60} h`;
+const dureeTxt = m => !Number.isFinite(m = Math.round(m)) ? '?' : m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m / 60} h`;
 // Petite ligne « ✅ Dans la zone · 18 min de route » sous une adresse
 const ligneZone = (lat, lng) => `<p class="zone-info" data-zlat="${lat}" data-zlng="${lng}">Temps de route depuis ${esc(reglageZone.nom)}…</p>`;
 async function remplirZone(racine) {
@@ -2971,7 +3008,7 @@ function lienWaze(p) {
   const adr = adresseRdv(p); return adr ? `https://waze.com/ul?q=${encodeURIComponent(adr)}&navigate=yes` : '';
 }
 // Trajet estimé à vol d'oiseau × 1,35 : 30 km/h en ville, 60 km/h au-delà, + 5 min pour se garer
-function trajet(a, b) {
+function trajetEstime(a, b) {
   if (!a || !b) return null;
   const km = metres(a, b) * 1.35 / 1000, min = Math.ceil((km < 5 ? km / 30 : 5 / 30 + (km - 5) / 60) * 60 / 5) * 5 + 5;
   return { km, min };
@@ -2993,7 +3030,7 @@ function rdvDuJour(decalage) {
     // Premier rendez-vous encore à venir aujourd'hui : depuis ma position ; sinon depuis le rendez-vous précédent
     const surPlace = decalage === 0 && position && (!prec || prec.passe);
     const depuis = x.passe ? null : surPlace ? [position.lat, position.lng] : prec ? pointDe(prec.p) : null;
-    x.trajet = trajet(depuis, pointDe(x.p)); x.depuisPrec = !surPlace && !!prec;
+    x.trajet = trajetEstime(depuis, pointDe(x.p)); x.depuisPrec = !surPlace && !!prec;
     if (x.trajet) {
       x.depart = new Date(+x.debut - x.trajet.min * 60000);
       x.serre = x.depuisPrec && +prec.fin + x.trajet.min * 60000 > +x.debut;
@@ -3499,7 +3536,7 @@ function donneesPlateforme(p) {
   const adr = p.horsCarte ? (c.adresseTexte || '') : String(p.adresse || '');
   const rue = p.rue ? `${p.numero ? p.numero + ' ' : ''}${p.rue}` : adr.replace(/\s*\d{5}.*$/, '');
   const der = p.visites && p.visites.length ? p.visites[p.visites.length - 1] : null;
-  return { porteId: p.id, nom: nomClient(p), tel: telClient(p), email: r1.email || ra.email || c.email || '',
+  return { porteId: p.id, nom: nomClient(p), civ: r1.nomF !== undefined ? (r1.civ || '') : undefined, prenom: r1.prenom, nomF: r1.nomF, tel: telClient(p), email: r1.email || ra.email || c.email || '',
     adresse: rue, cp: (adr.match(/\b(\d{5})\b/) || [])[1] || '', ville: p.ville || ((adr.match(/\d{5}\s+(.+)$/) || [])[1] || ''),
     lat: p.horsCarte ? null : p.lat, lng: p.horsCarte ? null : p.lng, besoins: besoinsDe(p), source: sourcePlateforme(p),
     etat: p.statut, note: (der && der.note) || '', auteur: p.auteur || etat.moi,

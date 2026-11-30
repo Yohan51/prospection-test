@@ -2,7 +2,7 @@
    - L'appli (page, Leaflet, icônes) : réseau d'abord, copie locale si le réseau manque ou traîne.
    - Les fonds de carte déjà vus : gardés sur le téléphone pour être réaffichés hors réseau.
    - Les adresses, itinéraires et la synchro ne passent pas par ici : ils attendent le retour du réseau. */
-const VERSION = 'carte-ptest-v1'; // COPIE DE TEST (plateforme)
+const VERSION = 'carte-ptest-v2'; // COPIE DE TEST (plateforme)
 const COQUILLE = ['./', './index.html', './leaflet.js', './leaflet.css', './manifest.webmanifest', './icon-180.png', './icon-512.png'];
 const TUILES = 'carte-ptest-tuiles', POLICES = 'carte-ptest-polices', MAX_TUILES = 2500;
 
