@@ -1019,6 +1019,8 @@ function texteR1(r) {
 }
 // Civilité / prénom / nom séparés (SMS : « Bonjour Madame Petit »)
 const CIVS = ['M.', 'Mme', 'M. et Mme'];
+const TYPES_CARTE = [['pro', 'Pro'], ['syndic', 'Syndic']];   // professionnel, syndic de copropriété (SIREN, TVA… complétés dans la plateforme)
+const nomEntCarte = (typ, societe, copro) => { const s = String(societe || '').trim(); return typ && s ? (typ === 'syndic' && String(copro || '').trim() ? `${String(copro).trim()} (${s})` : s) : ''; };
 function decouperNomCarte(s) {
   let t = String(s || '').trim(), civ = '';
   const m = t.match(/^(m\.?\s*et\s*mme|monsieur\s+et\s+madame|mme|madame|mlle|m\.|mr\.?|monsieur)\s+(.*)$/i);
@@ -1043,11 +1045,17 @@ function feuilleR1(p, apres) {
   const demain = new Date(Date.now() + 864e5);
   const derniereNote = [...p.visites].reverse().find(v => v.note && v.canal !== 'salon' && v.canal !== 'direct');
   const idr = r.nomF !== undefined ? { civ: r.civ || '', prenom: r.prenom || '', nomF: r.nomF || '' } : decouperNomCarte(r.nom);
+  const typ0 = r.type || '';
   ouvrirFeuille(`
     <div class="entete"><h2 id="f-titre">${r.date ? 'Modifier le R1' : 'R1 pris 🎉'}</h2>${BTN_FERMER}</div>
     <p class="sous">${esc(court(p))}${p.ville ? ' · ' + esc(p.ville) : ''}</p>
     <div class="pile">
-      <div class="champ" style="gap:8px">Civilité<div class="puces" id="r-civ">${CIVS.map(c => `<button class="puce" data-civ="${c}" aria-pressed="${c === idr.civ}">${c}</button>`).join('')}</div></div>
+      <div class="champ" style="gap:8px">Civilité<div class="puces" id="r-civ">${CIVS.map(c => `<button class="puce" data-civ="${c}" aria-pressed="${!typ0 && c === idr.civ}">${c}</button>`).join('')}${TYPES_CARTE.map(([k, t]) => `<button class="puce" data-typ="${k}" aria-pressed="${typ0 === k}">${t}</button>`).join('')}</div></div>
+      <div class="pile" id="r-ent" style="gap:10px${typ0 ? '' : ';display:none'}">
+        <label class="champ"><span id="r-societe-l">${typ0 === 'syndic' ? 'Syndic (cabinet)' : 'Société'}</span><input id="r-societe" value="${esc(r.societe || '')}" placeholder="ex. Foncia Champagne" autocomplete="off" autocapitalize="words"></label>
+        <label class="champ" id="r-copro-c"${typ0 === 'syndic' ? '' : ' style="display:none"'}>Copropriété<input id="r-copro" value="${esc(r.copro || '')}" placeholder="ex. Résidence Les Tilleuls" autocomplete="off" autocapitalize="words"></label>
+        <div class="champ" style="gap:8px">Interlocuteur<div class="puces">${['M.', 'Mme'].map(c => `<button class="puce" data-icv="${c}" aria-pressed="${!!typ0 && c === idr.civ}">${c}</button>`).join('')}</div></div>
+      </div>
       <div class="grille2">
         <label class="champ">Prénom<input id="r-prenom" value="${esc(idr.prenom)}" placeholder="facultatif" autocomplete="off" autocapitalize="words"></label>
         <label class="champ">Nom<input id="r-nom" value="${esc(idr.nomF)}" placeholder="ex. Martin" autocomplete="off" autocapitalize="words"></label>
@@ -1064,12 +1072,23 @@ function feuilleR1(p, apres) {
       ${PF ? '<span class="sous" style="margin:-4px 0 0">Le SMS de confirmation et l’ajout au calendrier se font depuis la fiche du prospect.</span>' : ''}
       <div class="ligne-btns"><button class="b2" id="r-ok">Enregistrer seulement</button><button class="b2" id="r-plus-tard">Plus tard</button></div>
     </div>`, f => {
-    let duree = r.duree || 60, civ = idr.civ;
-    f.querySelectorAll('[data-civ]').forEach(b => b.onclick = () => { civ = civ === b.dataset.civ ? '' : b.dataset.civ; f.querySelectorAll('[data-civ]').forEach(x => x.setAttribute('aria-pressed', x.dataset.civ === civ)); });
+    let duree = r.duree || 60, civ = idr.civ, typ = typ0;
+    const majCiv = () => {
+      f.querySelectorAll('[data-civ]').forEach(x => x.setAttribute('aria-pressed', !typ && x.dataset.civ === civ));
+      f.querySelectorAll('[data-typ]').forEach(x => x.setAttribute('aria-pressed', x.dataset.typ === typ));
+      f.querySelectorAll('[data-icv]').forEach(x => x.setAttribute('aria-pressed', !!typ && x.dataset.icv === civ));
+      f.querySelector('#r-ent').style.display = typ ? '' : 'none';
+      f.querySelector('#r-copro-c').style.display = typ === 'syndic' ? '' : 'none';
+      f.querySelector('#r-societe-l').textContent = typ === 'syndic' ? 'Syndic (cabinet)' : 'Société';
+    };
+    f.querySelectorAll('[data-civ]').forEach(b => b.onclick = () => { civ = !typ && civ === b.dataset.civ ? '' : b.dataset.civ; typ = ''; majCiv(); });
+    f.querySelectorAll('[data-typ]').forEach(b => b.onclick = () => { typ = typ === b.dataset.typ ? '' : b.dataset.typ; if (civ === 'M. et Mme') civ = ''; majCiv(); });
+    f.querySelectorAll('[data-icv]').forEach(b => b.onclick = () => { civ = civ === b.dataset.icv ? '' : b.dataset.icv; majCiv(); });
     brancherBesoins(f, p);
     f.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { duree = +b.dataset.m; f.querySelectorAll('[data-m]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
     const lire = () => ({
-      nom: nomComplet(civ, f.querySelector('#r-prenom').value, f.querySelector('#r-nom').value), civ, prenom: majMots(f.querySelector('#r-prenom').value), nomF: majMots(f.querySelector('#r-nom').value),
+      nom: nomEntCarte(typ, f.querySelector('#r-societe').value, f.querySelector('#r-copro').value) || nomComplet(civ, f.querySelector('#r-prenom').value, f.querySelector('#r-nom').value), civ, prenom: majMots(f.querySelector('#r-prenom').value), nomF: majMots(f.querySelector('#r-nom').value),
+      type: typ, societe: typ ? f.querySelector('#r-societe').value.trim() : '', copro: typ === 'syndic' ? f.querySelector('#r-copro').value.trim() : '',
       tel: f.querySelector('#r-tel').value.trim(),
       date: f.querySelector('#r-date').value, heure: f.querySelector('#r-heure').value || '18:00', duree,
       besoin: f.querySelector('#r-besoin').value.trim(), cree: r.cree || maintenant(), par: etat.moi,
@@ -3610,7 +3629,7 @@ function donneesPlateforme(p) {
   const adr = p.horsCarte ? (c.adresseTexte || '') : String(p.adresse || '');
   const rue = p.rue ? `${p.numero ? p.numero + ' ' : ''}${p.rue}` : adr.replace(/\s*\d{5}.*$/, '');
   const der = p.visites && p.visites.length ? p.visites[p.visites.length - 1] : null;
-  return { porteId: p.id, nom: nomClient(p), civ: r1.nomF !== undefined ? (r1.civ || '') : undefined, prenom: r1.prenom, nomF: r1.nomF, tel: telClient(p), email: r1.email || ra.email || c.email || '',
+  return { porteId: p.id, nom: nomClient(p), civ: r1.nomF !== undefined ? (r1.civ || '') : undefined, prenom: r1.prenom, nomF: r1.nomF, typeClient: r1.type || '', societe: r1.societe || '', copro: r1.copro || '', tel: telClient(p), email: r1.email || ra.email || c.email || '',
     adresse: rue, cp: (adr.match(/\b(\d{5})\b/) || [])[1] || '', ville: p.ville || ((adr.match(/\d{5}\s+(.+)$/) || [])[1] || ''),
     lat: p.horsCarte ? null : p.lat, lng: p.horsCarte ? null : p.lng, besoins: besoinsDe(p), source: sourcePlateforme(p),
     etat: p.statut, note: (der && der.note) || '', auteur: p.auteur || etat.moi,

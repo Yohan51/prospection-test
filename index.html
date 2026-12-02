@@ -182,6 +182,7 @@ a{color:inherit;text-decoration:none;}
 .cp-btn:hover{color:var(--bleu);border-color:var(--bleu);}
 .cp-btn.ok{color:var(--vert);border-color:var(--vert);}
 .cp-cell{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;}
+.cp-cell>:first-child{min-width:0;overflow-wrap:break-word}.cp-cell>.b-copie,.cp-cell>button{flex:none}
 .adr-sug{position:absolute;left:0;right:0;top:100%;z-index:50;background:var(--blanc);border:1px solid var(--trait-fort);border-radius:var(--r-s);box-shadow:0 8px 24px rgba(10,30,50,.14);margin-top:4px;overflow:hidden;}
 .adr-sug button{display:block;width:100%;text-align:left;border:0;background:transparent;font:inherit;font-size:13.5px;padding:10px 12px;cursor:pointer;color:var(--encre);border-top:1px solid var(--trait);}
 .adr-sug button:first-child{border-top:0;}
@@ -2284,7 +2285,46 @@ function identite(l){
   if(l.nomF!==undefined)return {civ:l.civ||'',prenom:l.prenom||'',nomF:l.nomF||''};
   return /^Porte /.test(l.nom||'')?{civ:'',prenom:'',nomF:''}:decouperNom(l.nom);
 }
+/* ═══ Professionnels et syndics de copropriété ═══
+   l.typeClient = 'pro' | 'syndic' (absent = particulier)
+   l.entreprise = {raison, siren, tva, siege, fonction, copro, immat}
+   civ / prenom / nomF = l'interlocuteur (gérant, gestionnaire…) → « Bonjour Monsieur Dupont » dans les SMS. */
+const TYPES_CLIENT={pro:'Professionnel',syndic:'Syndic de copropriété'};
+const chiffres=s=>String(s||'').replace(/\D/g,'');
+function sirenValide(s){
+  s=chiffres(s);if(!/^\d{9}$/.test(s))return false;
+  let t=0;for(let i=0;i<9;i++){let d=+s[8-i];if(i%2){d*=2;if(d>9)d-=9;}t+=d;}return t%10===0;
+}
+function tvaDepuisSiren(s){s=chiffres(s);if(!sirenValide(s))return '';const k=(12+3*(+s%97))%97;return 'FR'+String(k).padStart(2,'0')+s;}
+const fmtSiren=s=>chiffres(s).replace(/^(\d{3})(\d{3})(\d{3})$/,'$1 $2 $3');
+function nomLead(type,ent,civ,prenom,nomF){
+  const r=ent&&String(ent.raison||'').trim();
+  if(type&&r)return type==='syndic'&&ent.copro?`${String(ent.copro).trim()} (${r})`:r;
+  return nomAffiche(civ,prenom,nomF);
+}
+function lignesEntreprise(l){
+  if(!l.typeClient)return [];
+  const e=l.entreprise||{},id=identite(l),inter=nomAffiche(id.civ,id.prenom,id.nomF);
+  return [
+    [l.typeClient==='syndic'?'Syndic':'Entreprise',e.raison],
+    l.typeClient==='syndic'&&['Copropriété',e.copro],
+    l.typeClient==='syndic'&&['Immatriculation',e.immat],
+    ['Interlocuteur',[inter,e.fonction].filter(Boolean).join(' – ')],
+    ['SIREN',e.siren&&fmtSiren(e.siren)],
+    ['TVA intracom.',e.tva],
+    ['Siège',e.siege],
+  ].filter(x=>x&&x[1]);
+}
 /* « Bonjour Monsieur Dupont » : uniquement si la civilité est connue */
+/* Nom venu de la carte (fiche « R1 pris ») : particulier, professionnel ou syndic */
+function nomDepuisCarte(l,d){
+  const x=d.nomF!==undefined?{civ:d.civ||'',prenom:d.prenom||'',nomF:d.nomF||''}:decouperNom(d.nom);
+  const type=TYPES_CLIENT[d.typeClient]?d.typeClient:'';
+  if(type)l.entreprise=Object.assign({},l.entreprise||{},{raison:d.societe||(l.entreprise||{}).raison||''},type==='syndic'?{copro:d.copro||(l.entreprise||{}).copro||''}:{});
+  l.typeClient=type;if(!type)l.entreprise=null;
+  Object.assign(l,{civ:x.civ,prenom:x.prenom,nomF:nomPropre(x.nomF),_nomCarte:d.nom});
+  l.nom=nomLead(type,l.entreprise,x.civ,x.prenom,x.nomF)||d.nom;
+}
 function salutation(l){
   if(!l)return '';const id=identite(l),c=CIVILITES.find(x=>x[0]===id.civ);
   if(!c)return '';
@@ -2297,18 +2337,38 @@ function openLeadForm(editId){
   const sel2=l?l.commercialId2:'';
   const comOptions=coms.map(c=>`<option value="${c.id}" ${sel1===c.id?'selected':''}>${esc(c.name)}${c.role==='direction'?' (direction)':''}</option>`).join('');
   const com2Options=`<option value="">— aucun —</option>`+coms.map(c=>`<option value="${c.id}" ${sel2===c.id?'selected':''}>${esc(c.name)}${c.role==='direction'?' (direction)':''}</option>`).join('');
-  const idt=l?identite(l):{civ:'',prenom:'',nomF:''};
+  const idt=l?identite(l):{civ:'',prenom:'',nomF:''},typ=l&&l.typeClient||'',ent=l&&l.entreprise||{};
   const body=`
     <div class="form-row">
-      <div class="field" style="max-width:150px"><label>Civilité</label><select id="lf-civ"><option value="">—</option>${CIVILITES.map(c=>`<option value="${c[0]}" ${idt.civ===c[0]?'selected':''}>${c[0]}</option>`).join('')}</select></div>
-      <div class="field"><label>Prénom</label><input id="lf-prenom" value="${esc(idt.prenom)}" placeholder="facultatif" autocapitalize="words"></div>
+      <div class="field" style="max-width:230px"><label>Civilité</label><select id="lf-civ" onchange="majTypeClient()"><option value="">—</option>${CIVILITES.map(c=>`<option value="${c[0]}" ${!typ&&idt.civ===c[0]?'selected':''}>${c[0]}</option>`).join('')}
+        <option disabled>──────────</option>${Object.entries(TYPES_CLIENT).map(([k,t])=>`<option value="${k}" ${typ===k?'selected':''}>${t}</option>`).join('')}</select></div>
+    </div>
+    <div id="lf-ent" style="display:none;background:var(--bleu-pale);border-radius:var(--r-s);padding:12px 12px 2px;margin-bottom:12px">
+      <div class="field"><label id="lf-raison-l">Raison sociale *</label>
+        <div style="display:flex;gap:6px"><input id="lf-raison" value="${esc(ent.raison||'')}" placeholder="Nom de l’entreprise ou n° SIREN" autocomplete="off" style="flex:1" onkeydown="if(event.key==='Enter'){event.preventDefault();chercherEntreprise();}">
+        <button type="button" class="btn btn-outline btn-sm" onclick="chercherEntreprise()">🔍 Rechercher</button></div>
+        <div id="lf-ent-res"></div></div>
+      <div id="lf-syndic" class="form-row">
+        <div class="field"><label>Copropriété (résidence)</label><input id="lf-copro" value="${esc(ent.copro||'')}" placeholder="Résidence Les Tilleuls"></div>
+        <div class="field"><label>N° d’immatriculation copro.</label><input id="lf-immat" value="${esc(ent.immat||'')}" placeholder="AB1-234-567" autocapitalize="characters"></div>
+      </div>
+      <div class="form-row">
+        <div class="field"><label>SIREN</label><input id="lf-siren" value="${esc(fmtSiren(ent.siren||''))}" inputmode="numeric" maxlength="11" placeholder="9 chiffres" oninput="majTva()"></div>
+        <div class="field"><label>N° TVA intracommunautaire</label><input id="lf-tva" value="${esc(ent.tva||'')}" data-auto="${ent.tva&&ent.tva===tvaDepuisSiren(ent.siren)?1:0}" placeholder="calculé avec le SIREN" oninput="this.dataset.auto=0" autocapitalize="characters"></div>
+      </div>
+      <div class="field"><label>Siège / adresse de facturation</label><input id="lf-siege" value="${esc(ent.siege||'')}" placeholder="si différente du chantier"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label>Nom *</label><input id="lf-nomf" value="${esc(idt.nomF)}" placeholder="Nom de famille" autocapitalize="words"></div>
+      <div class="field" id="lf-icv-f" style="max-width:120px;display:none"><label>Civilité</label><select id="lf-icv"><option value="">—</option>${['M.','Mme'].map(c=>`<option ${typ&&idt.civ===c?'selected':''}>${c}</option>`).join('')}</select></div>
+      <div class="field"><label id="lf-prenom-l">Prénom</label><input id="lf-prenom" value="${esc(idt.prenom)}" placeholder="facultatif" autocapitalize="words"></div>
+      <div class="field" id="lf-fonction-f" style="display:none"><label>Fonction</label><input id="lf-fonction" value="${esc(ent.fonction||'')}" placeholder="Gérant, gestionnaire…"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label id="lf-nomf-l">Nom *</label><input id="lf-nomf" value="${esc(idt.nomF)}" placeholder="Nom de famille" autocapitalize="words"></div>
       <div class="field"><label>Téléphone</label><input id="lf-tel" value="${l?esc(l.tel):''}" placeholder="06 ..."></div>
     </div>
     <div class="field"><label>E-mail</label><input id="lf-email" type="email" value="${l?esc(l.email||''):''}" placeholder="facultatif"></div>
-    <div class="field"><label>Adresse du chantier</label><input id="lf-adresse" value="${l?esc(l.adresse||''):''}" placeholder="N° et rue"></div>
+    <div class="field"><label id="lf-adresse-l">Adresse du chantier</label><input id="lf-adresse" value="${l?esc(l.adresse||''):''}" placeholder="N° et rue"></div>
     <div class="form-row">
       <div class="field"><label>Ville</label><input id="lf-ville" value="${l?esc(l.ville||''):''}"></div>
       <div class="field"><label>Code postal</label><input id="lf-cp" value="${l?esc(l.cp||''):''}" placeholder="51000"></div>
@@ -2326,12 +2386,67 @@ function openLeadForm(editId){
   const foot=`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
     <button class="btn btn-primary" onclick="submitLead(${editId||0})">${l?'Enregistrer':'Créer le prospect'}</button>`;
   openModal(l?'Modifier le prospect':'Nouveau prospect', l?esc(l.nom):'Saisissez les informations du prospect', body, foot);
-  brancherAdresse('lf');
+  brancherAdresse('lf');majTypeClient();
+}
+function majTypeClient(){
+  const t=val('lf-civ'),pro=!!TYPES_CLIENT[t],syn=t==='syndic',vu=(id,on)=>{const e=document.getElementById(id);if(e)e.style.display=on?'':'none';},lab=(id,x)=>{const e=document.getElementById(id);if(e)e.textContent=x;};
+  vu('lf-ent',pro);vu('lf-syndic',syn);vu('lf-icv-f',pro);vu('lf-fonction-f',pro);
+  lab('lf-raison-l',syn?'Syndic (cabinet) *':'Raison sociale *');
+  lab('lf-prenom-l',pro?(syn?'Prénom du gestionnaire':'Prénom de l’interlocuteur'):'Prénom');
+  lab('lf-nomf-l',pro?(syn?'Nom du gestionnaire':'Nom de l’interlocuteur'):'Nom *');
+  lab('lf-adresse-l',syn?'Adresse de la copropriété (chantier)':'Adresse du chantier');
+  const n=document.getElementById('lf-nomf');if(n)n.placeholder=pro?'facultatif':'Nom de famille';
+}
+function majTva(){
+  const s=document.getElementById('lf-siren'),t=document.getElementById('lf-tva');if(!s||!t)return;
+  const c=chiffres(s.value);if(c.length===9)s.value=fmtSiren(c);
+  if(t.value&&t.dataset.auto!=='1')return;
+  t.value=tvaDepuisSiren(c);t.dataset.auto='1';
+}
+/* Annuaire des entreprises (API Recherche d’entreprises de l’État, gratuite et sans clé) */
+let _resEnt=[];
+async function chercherEntreprise(){
+  const q=val('lf-raison').trim()||chiffres(val('lf-siren')),box=document.getElementById('lf-ent-res');if(!box)return;
+  if(q.length<3){toast('Tapez au moins 3 caractères ou un SIREN.','⚠️');return;}
+  box.innerHTML='<p class="muted" style="font-size:12px;margin:6px 0">Recherche…</p>';
+  try{
+    const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),8000);
+    const cp=val('lf-cp').trim(),dep=/^\d{5}$/.test(cp)&&val('lf-civ')==='pro'?'&departement='+cp.slice(0,2):'';
+    const r=await fetch('https://recherche-entreprises.api.gouv.fr/search?q='+encodeURIComponent(/^\d[\d ]{8,}$/.test(q)?chiffres(q):q)+'&per_page=6&page=1'+dep,{signal:ctl.signal});clearTimeout(tm);
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    _resEnt=((await r.json()).results||[]).filter(x=>x&&x.siren);
+  }catch(e){box.innerHTML='<p class="muted" style="font-size:12px;margin:6px 0">Recherche indisponible pour le moment (réseau). Vous pouvez tout saisir à la main.</p>';return;}
+  if(!_resEnt.length){box.innerHTML='<p class="muted" style="font-size:12px;margin:6px 0">Aucune entreprise trouvée. Essayez le n° SIREN.</p>';return;}
+  box.innerHTML=`<div style="border:1px solid var(--nuage);border-radius:var(--r-s);background:#fff;margin:6px 0;max-height:240px;overflow:auto">${_resEnt.map((x,i)=>{const sg=x.siege||{};
+    return `<button type="button" onclick="choisirEntreprise(${i})" style="display:block;width:100%;text-align:left;padding:8px 10px;border:0;border-bottom:1px solid var(--nuage);background:none;cursor:pointer">
+      <div class="t-main" style="font-size:13px">${esc(x.nom_raison_sociale||x.nom_complet||'')}</div>
+      <div class="t-sub">${esc(fmtSiren(x.siren))} · ${esc([sg.code_postal,sg.libelle_commune].filter(Boolean).join(' '))}${x.etat_administratif==='F'?' · <b style="color:var(--rouge)">fermée</b>':''}</div></button>`;}).join('')}</div>`;
+}
+function choisirEntreprise(i){
+  const x=_resEnt[i];if(!x)return;const sg=x.siege||{},set=(id,v)=>{const e=document.getElementById(id);if(e&&v)e.value=v;};
+  set('lf-raison',x.nom_raison_sociale||x.nom_complet);
+  set('lf-siren',fmtSiren(x.siren));
+  const t=document.getElementById('lf-tva');if(t){t.value=tvaDepuisSiren(x.siren);t.dataset.auto='1';}
+  set('lf-siege',sg.adresse||[sg.numero_voie,sg.type_voie,sg.libelle_voie,sg.code_postal,sg.libelle_commune].filter(Boolean).join(' '));
+  if(val('lf-civ')==='pro'&&!val('lf-adresse')){set('lf-adresse',[sg.numero_voie,sg.type_voie,sg.libelle_voie].filter(Boolean).join(' '));set('lf-cp',sg.code_postal);set('lf-ville',sg.libelle_commune);}
+  document.getElementById('lf-ent-res').innerHTML='';
+  toast('Entreprise reprise de l’annuaire.','🏢');
 }
 
+function lireFormLead(){
+  const t=val('lf-civ'),type=TYPES_CLIENT[t]?t:'',civ=type?val('lf-icv'):t;
+  const prenom=val('lf-prenom').trim().split(/\s+/).filter(Boolean).map(x=>x.split('-').map(majInit).join('-')).join(' '),nomF=nomPropre(val('lf-nomf'));
+  const entreprise=type?{raison:val('lf-raison').trim(),siren:chiffres(val('lf-siren')),tva:val('lf-tva').replace(/\s+/g,'').toUpperCase(),siege:val('lf-siege').trim(),fonction:val('lf-fonction').trim(),
+    copro:type==='syndic'?val('lf-copro').trim():'',immat:type==='syndic'?val('lf-immat').trim().toUpperCase():''}:null;
+  return {type,civ,prenom,nomF,entreprise,nom:nomLead(type,entreprise,civ,prenom,nomF)};
+}
 function submitLead(editId){
-  const nom=nomAffiche(val('lf-civ'),val('lf-prenom'),val('lf-nomf'));
-  if(!val('lf-nomf').trim()){toast('Le nom est obligatoire.','⚠️');return;}
+  const f=lireFormLead(),nom=f.nom;
+  if(f.type){
+    if(!f.entreprise.raison){toast(f.type==='syndic'?'Le nom du syndic est obligatoire.':'La raison sociale est obligatoire.','⚠️');return;}
+    if(f.entreprise.siren&&!sirenValide(f.entreprise.siren)){toast('Ce SIREN n’est pas valide (9 chiffres, vérifiez la saisie).','⚠️');return;}
+    if(f.entreprise.tva&&!/^FR[0-9A-Z]{2}\d{9}$/.test(f.entreprise.tva)){toast('N° de TVA attendu : FR + 2 caractères + SIREN.','⚠️');return;}
+  }else if(!val('lf-nomf').trim()){toast('Le nom est obligatoire.','⚠️');return;}
   const tel=val('lf-tel').trim(), email=val('lf-email').trim(), adresse=val('lf-adresse').trim(), ville=val('lf-ville').trim();
   /* Anti-doublon (uniquement en création) */
   if(!editId){
@@ -2360,7 +2475,7 @@ function showDuplicateWarning(dup){
 
 function persistLead(editId){
   const data={
-    nom:nomAffiche(val('lf-civ'),val('lf-prenom'),val('lf-nomf')), civ:val('lf-civ'), prenom:val('lf-prenom').trim().split(/\s+/).filter(Boolean).map(x=>x.split('-').map(majInit).join('-')).join(' '), nomF:nomPropre(val('lf-nomf')),
+    ...(f=>({nom:f.nom,civ:f.civ,prenom:f.prenom,nomF:f.nomF,typeClient:f.type,entreprise:f.entreprise}))(lireFormLead()),
     tel:val('lf-tel').trim(), email:val('lf-email').trim(),
     adresse:val('lf-adresse').trim(), ville:val('lf-ville').trim(), cp:val('lf-cp').trim(),
     prestation:val('lf-prestation'), montant:parseFloat(val('lf-montant'))||0,
@@ -2401,7 +2516,7 @@ function lienEarth(l){
   return q?'https://earth.google.com/web/search/'+encodeURIComponent(q):'';
 }
 function texteFicheLead(l){
-  return [l.nom,l.tel&&'Tél. : '+l.tel,l.email&&'E-mail : '+l.email,[l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),l.prestation&&'Prestation : '+prest(l.prestation).label].filter(Boolean).join('\n');
+  return [l.nom,...lignesEntreprise(l).map(([k,v])=>k+' : '+v),l.tel&&'Tél. : '+l.tel,l.email&&'E-mail : '+l.email,[l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),l.prestation&&'Prestation : '+prest(l.prestation).label].filter(Boolean).join('\n');
 }
 function openLeadDetail(id){
   const l=LEADS.find(x=>x.id===id);if(!l)return;_leadOuvert=id;
@@ -2411,6 +2526,7 @@ function openLeadDetail(id){
   const body=`
     <div class="flex items-center gap" style="margin-bottom:16px;flex-wrap:wrap">
       <span class="chip ${stageChipCls(l.stage)}"><span class="dot"></span>${esc(stage(l.stage).label)}</span>
+      ${l.typeClient?`<span class="chip chip-bleu">🏢 ${esc(TYPES_CLIENT[l.typeClient])}</span>`:''}
       <span class="muted" style="font-size:12px">Créé le ${fmtDate(l.createdAt)}</span>
       ${l.interfastRef?`<span class="chip chip-vert"><span class="dot"></span>Interfast ${esc(l.interfastRef)}</span>`:''}
     </div>
@@ -2422,6 +2538,7 @@ function openLeadDetail(id){
     <div class="sec-lbl" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between">Coordonnées<span style="font-size:11px;text-transform:none;letter-spacing:0;font-weight:500;display:flex;align-items:center;color:var(--gris)">Tout copier${btnCopie(texteFicheLead(l),'Copier toute la fiche')}</span></div>
     <div class="tbl-wrap"><table><tbody>
       <tr><td class="muted" style="width:120px">Nom</td><td><div class="cp-cell"><span class="t-main">${esc(l.nom)}</span>${btnCopie(l.nom,'Copier le nom')}</div></td></tr>
+      ${lignesEntreprise(l).map(([k,v])=>`<tr><td class="muted">${esc(k)}</td><td><div class="cp-cell"><span>${esc(v)}</span>${btnCopie(k==='SIREN'?chiffres(v):v,'Copier : '+k)}</div></td></tr>`).join('')}
       <tr><td class="muted">Téléphone</td><td><div class="cp-cell"><span class="t-main">${esc(l.tel)||'—'}</span>${btnCopie(l.tel,'Copier le téléphone')}</div></td></tr>
       <tr><td class="muted">E-mail</td><td><div class="cp-cell"><span>${esc(l.email)||'—'}</span>${btnCopie(l.email,'Copier l’e-mail')}</div></td></tr>
       <tr><td class="muted">Adresse</td><td><div class="cp-cell">${lienEarth(l)?`<a href="${esc(lienEarth(l))}" target="_blank" rel="noopener" title="Voir dans Google Earth" style="color:var(--bleu);text-decoration:none">${esc(l.adresse)||esc(l.ville)}<br><span class="muted">${esc(l.cp)} ${esc(l.ville)}</span><br><span style="font-size:11.5px;font-weight:600">🌍 Voir dans Google Earth</span></a>`:'<span>—</span>'}${btnCopie([l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),'Copier l’adresse')}</div></td></tr>
@@ -3478,7 +3595,7 @@ function kbCard(l){
   return `<div class="kb-card" draggable="true" data-id="${l.id}"
       ondragstart="kbDragStart(event,${l.id})" ondragend="this.classList.remove('drag')"
       onclick="openLeadDetail(${l.id})">
-    <div class="kb-card-top"><span class="kb-card-name">${esc(l.nom)}</span><span class="kb-card-amt">${fmtMoney(l.montant)}</span></div>
+    <div class="kb-card-top"><span class="kb-card-name">${l.typeClient?'🏢 ':''}${esc(l.nom)}</span><span class="kb-card-amt">${fmtMoney(l.montant)}</span></div>
     <div class="kb-card-meta">${prestDot(l.prestation)}${esc(prest(l.prestation).label)} · ${esc(l.ville)}</div>
     ${(()=>{const n=etapeSuivante(l.stage);return n?`<button class="kb-next" onclick="event.stopPropagation();kbAvancer(${l.id})">Passer à : ${esc(n.won?'Signé (devis Interfast)':n.label)} ▸</button>`:'';})()}
     ${session.role==='direction'&&com?`<div class="kb-card-meta"><span class="ava" style="width:18px;height:18px;font-size:8px;background:${ROLES.commercial.color}">${initials(com.name)}</span> ${esc(com.name.split(' ')[0])}</div>`:''}
@@ -4848,7 +4965,7 @@ async function openRgpd(){
     `<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>${total?`<button class="btn btn-danger" onclick="lancerPurgeRgpd()">Anonymiser ${total>1?'ces '+total+' fiches':'cette fiche'}</button>`:''}`);
 }
 function anonymiserLead(l,quand){
-  const garder=['id','stage','createdAt','signedAt','montant','montantHT','tva','prestation','source','commercialId','commercialId2','ville','cp','porteId','lostReason','etapeDepuis','_etapeVue','devisDate','type','besoinsCarte','maj','majPar'];
+  const garder=['id','typeClient','stage','createdAt','signedAt','montant','montantHT','tva','prestation','source','commercialId','commercialId2','ville','cp','porteId','lostReason','etapeDepuis','_etapeVue','devisDate','type','besoinsCarte','maj','majPar'];
   const g={};for(const k of garder)if(l[k]!==undefined)g[k]=l[k];
   if(l.relances)g.relances=l.relances.map(r=>({le:r.le}));
   Object.assign(g,{nom:NOM_ANONYME,civ:'',prenom:'',nomF:'',tel:'',email:'',adresse:'',notes:'',lat:null,lng:null,anonymise:quand||todayISO()});
@@ -5215,11 +5332,11 @@ window.STP={
         if(sv.etape==='signe'){l.signedAt=String(sv.date||'').slice(0,10)||todayISO();l.montantHT=l.montant||0;}
         if(sv.etape==='perdu')l.lostReason=sv.raison||'Perdu';
       }
-      if(d.nom){const x=d.nomF!==undefined?{civ:d.civ||'',prenom:d.prenom||'',nomF:d.nomF||''}:decouperNom(d.nom);Object.assign(l,{civ:x.civ,prenom:x.prenom,nomF:nomPropre(x.nomF),nom:nomAffiche(x.civ,x.prenom,x.nomF),_nomCarte:d.nom});}
+      if(d.nom)nomDepuisCarte(l,d);
       LEADS.push(l);logAct('Prospect créé depuis la carte',l.nom);
     }else{
       /* Nom changé sur la carte (sans écraser une fiche déjà corrigée dans la plateforme) */
-      if(d.nom&&d.nom!==l._nomCarte&&(l.nomF===undefined||l._nomCarte!==undefined)){const x=d.nomF!==undefined?{civ:d.civ||'',prenom:d.prenom||'',nomF:d.nomF||''}:decouperNom(d.nom);Object.assign(l,{civ:x.civ,prenom:x.prenom,nomF:nomPropre(x.nomF),nom:nomAffiche(x.civ,x.prenom,x.nomF),_nomCarte:d.nom});}
+      if(d.nom&&d.nom!==l._nomCarte&&(l.nomF===undefined||l._nomCarte!==undefined))nomDepuisCarte(l,d);
       ['tel','email','adresse','cp','ville'].forEach(k=>{if(d[k])l[k]=d[k];});
       if(d.lat){l.lat=d.lat;l.lng=d.lng;}
       if(presta!=='autre'&&(!l.prestation||l.prestation==='autre'))l.prestation=presta;
