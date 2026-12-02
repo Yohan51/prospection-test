@@ -2603,7 +2603,7 @@ function leadRdvList(leadId){
     <tr><td style="width:46px"><span class="chip ${r.type==='R1'?'chip-bleu':'chip-ambre'}">${r.type}</span></td>
     <td class="nowrap">${fmtDate(r.date)} ${r.heure?'· '+r.heure:''}</td>
     <td>${esc(r.compteRendu||'').slice(0,40)||'<span class="muted">—</span>'}</td>
-    <td class="right"><div class="flex gap" style="justify-content:flex-end;flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="openRdvEdit(${r.id})">Modifier</button>${boutonsSmsRdv(r,LEADS.find(x=>x.id===leadId))}</div>${ligneSmsRdv(r,LEADS.find(x=>x.id===leadId))}</td></tr>`).join('')}</tbody></table></div>`;
+    <td class="right"><div class="flex gap" style="justify-content:flex-end;flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="openRdvEdit(${r.id})">Modifier</button><button class="ic-btn" title="Supprimer ce rendez-vous" onclick="supprimerRdv(${r.id})">${icon('trash',15)}</button>${boutonsSmsRdv(r,LEADS.find(x=>x.id===leadId))}</div>${ligneSmsRdv(r,LEADS.find(x=>x.id===leadId))}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function updateLeadField(id,field,value){
@@ -3548,7 +3548,7 @@ function openRdvEdit(id){
     ${r.porte?'<p class="muted" style="font-size:12px">R1 pris sur la carte : la porte sera mise à jour aussi.</p>':''}
     ${smsFait(r,'sms')&&telSmsPf(l.tel)?'<p class="muted" style="font-size:12px">Si la date ou l’heure change, un SMS « rendez-vous déplacé » sera proposé au client.</p>':''}`;
   openModal(`Modifier le ${r.type}`,esc(l.nom),body,
-    `<button class="btn btn-ghost" onclick="openLeadDetail(${l.id})">Annuler</button><button class="btn btn-primary" onclick="submitRdvEdit(${r.id})">Enregistrer</button>`);
+    `<button class="btn btn-danger btn-sm" onclick="supprimerRdv(${r.id})">Supprimer</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="openLeadDetail(${l.id})">Annuler</button><button class="btn btn-primary" onclick="submitRdvEdit(${r.id})">Enregistrer</button>`);
 }
 function submitRdvEdit(id){
   const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!l)return;
@@ -3565,6 +3565,44 @@ function submitRdvEdit(id){
   }
   saveStore();toast(deplace?`${r.type} déplacé.`:'Rendez-vous mis à jour.','📅');
   if(deplace&&telSmsPf(l.tel)&&debutRdv(r)>new Date())openRdvPlanifie(r.id);else openLeadDetail(l.id);
+}
+/* Supprimer un RDV : retiré de la plateforme, des SMS automatiques et de l'agenda abonné ;
+   R1 pris sur la carte → la porte n'a plus de date ; étape « planifié » ramenée à l'étape d'avant s'il n'en reste aucun.
+   Si le client avait reçu sa confirmation, un SMS d'annulation est proposé (envoi à la main : l'annulation a pu être convenue au téléphone). */
+function texteSmsAnnulation(r,l){
+  const d=debutRdv(r),h=`${d.getHours()}h${d.getMinutes()?String(d.getMinutes()).padStart(2,'0'):''}`;
+  return `Bonjour${salutation(l)}, comme convenu, notre rendez-vous du ${d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})} à ${h} est annulé. N’hésitez pas à me recontacter si besoin. ${signatureSms(r.commercialId||l.commercialId)}`;
+}
+function supprimerRdv(id){
+  const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!r)return;
+  const quand=`${fmtDate(r.date)}${r.heure?' à '+r.heure:''}`,aVenir=debutRdv(r)>new Date();
+  const prevenir=!!(l&&aVenir&&r.sms&&r.sms.envoye&&telSmsPf(l.tel));
+  confirmModal(`Supprimer le ${r.type}`,`Supprimer le ${r.type} du ${quand}${l?' avec '+l.nom:''} ?`
+    +(aVenir?' Les SMS automatiques prévus sont annulés'+(agendaAbonne()?' et il disparaîtra de votre agenda « Sublime Toit » (sous 15 min environ)':'')+'.':'')
+    +(r.porte?' La date du R1 sera aussi retirée de la porte sur la carte.':''),()=>{
+    RDVS=RDVS.filter(x=>x.id!==id);
+    if(l){
+      const reste=t=>RDVS.some(x=>x.leadId===l.id&&x.type===t&&!x.fait);
+      if(r.type==='R1'&&l.stage==='r1_plan'&&!reste('R1'))l.stage='contact';
+      if(r.type==='R2'&&l.stage==='r2_plan'&&!reste('R2'))l.stage='r1_fait';
+      if(r.porte&&l.porteId)carteEnFond().then(w=>{if(w&&w.supprimerR1Porte)w.supprimerR1Porte(l.porteId);}).catch(()=>{});
+    }
+    logAct(`${r.type} du ${quand} supprimé`,l?l.nom:'');
+    saveStore();toast(`${r.type} supprimé.`,'🗑️');
+    if(prevenir){
+      openModal('Prévenir le client ?',esc(l.nom),
+        `<p style="font-size:13px;color:var(--ardoise);margin-bottom:10px">${esc(l.nom)} avait reçu la confirmation de ce rendez-vous.</p>
+         <p style="font-size:13px;white-space:pre-wrap;background:var(--bleu-pale);border-radius:var(--r-s);padding:10px 12px">${esc(texteSmsAnnulation(r,l))}</p>`,
+        `<button class="btn btn-ghost" onclick="openLeadDetail(${l.id})">Non merci</button><button class="btn btn-ambre" id="sms-annul">Envoyer le SMS</button>`);
+      document.getElementById('sms-annul').onclick=()=>{
+        logAct(`Annulation ${r.type} envoyée par SMS`,l.nom);
+        location.href='sms:'+telSmsPf(l.tel)+(/android/i.test(navigator.userAgent)?'?':'&')+'body='+encodeURIComponent(texteSmsAnnulation(r,l));
+        setTimeout(()=>openLeadDetail(l.id),400);
+      };
+      return;
+    }
+    if(l&&_leadOuvert===l.id)openLeadDetail(l.id);else{closeModal();if(currentView()==='agenda')renderAgenda();}
+  },'Supprimer',true);
 }
 /* Juste après la planification : SMS de confirmation et calendrier en un geste */
 function openRdvPlanifie(id){
@@ -5189,7 +5227,7 @@ window.STP={
     l.besoinsCarte=(d.besoins||[]).join(', ');
     if(d.note&&!(l.notes||'').includes(d.note))l.notes=[l.notes,d.note].filter(Boolean).join('\n');
     /* La carte ne fait avancer que le début du parcours ; la suite se décide ici */
-    if(d.etat==='r1'&&['nouveau','contact'].includes(l.stage)){l.stage='r1_plan';}
+    if(d.etat==='r1'&&d.r1&&['nouveau','contact'].includes(l.stage)){l.stage='r1_plan';}   /* R1 supprimé (porte sans date) : on ne repasse pas en « planifié » */
     if((d.etat==='refus'||d.etat==='stop')&&['nouveau','contact','r1_plan'].includes(l.stage)){l.stage='perdu';l.lostReason=d.etat==='stop'?'Ne pas démarcher':'Pas intéressé';}
     /* « Annuler » sur la carte après un refus : le prospect revient à son étape */
     if((d.etat==='rappel'||d.etat==='r1')&&l.stage==='perdu'&&['Pas intéressé','Ne pas démarcher'].includes(l.lostReason)){l.stage=d.etat==='r1'?'r1_plan':'contact';delete l.lostReason;}

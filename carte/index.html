@@ -3375,6 +3375,16 @@ window.modifierR1Porte = (porteId, ch) => {
   retenirAncienneCle(p, 'r1', ancienne); p.maj = maintenant(); sauver(); dessiner();
   return true;
 };
+// R1 supprimé depuis la plateforme : la porte garde son historique mais n'a plus de date de RDV
+// (« cree » mis à jour pour que cette version l'emporte à la synchro sur les autres appareils)
+window.supprimerR1Porte = porteId => {
+  const p = etat.portes.find(x => x.id === porteId);
+  if (!p || !p.r1) return false;
+  const ancienne = (smsDe(p, 'r1') || {}).cle, q = maintenant();
+  p.r1 = Object.assign({}, p.r1, { date: '', heure: '', annule: q, cree: q });
+  retenirAncienneCle(p, 'r1', ancienne); p.maj = q; sauver(); dessiner();
+  return true;
+};
 // Pour la fiche prospect de la plateforme : les photos prises à cette porte (récupérées sur le Pi si absentes ici)
 window.photosPorte = async porteId => {
   const p = etat.portes.find(x => x.id === porteId);
