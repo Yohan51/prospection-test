@@ -3366,6 +3366,15 @@ function aDesDonneesPerso(p) {
     || (p.visites || []).some(v => v.note) || (p.suivi || []).some(e => e.note || (e.rdv && e.rdv.note)));
 }
 // Pour la plateforme : dernier contact de chaque porte, et celles arrivées à échéance (hors clients signés)
+// R1 déplacé depuis la plateforme : la porte suit (même traitement que la fiche « R1 pris »)
+window.modifierR1Porte = (porteId, ch) => {
+  const p = etat.portes.find(x => x.id === porteId);
+  if (!p || !p.r1) return false;
+  const ancienne = (smsDe(p, 'r1') || {}).cle;
+  p.r1 = Object.assign({}, p.r1, ch);
+  retenirAncienneCle(p, 'r1', ancienne); p.maj = maintenant(); sauver(); dessiner();
+  return true;
+};
 // Pour la fiche prospect de la plateforme : les photos prises à cette porte (récupérées sur le Pi si absentes ici)
 window.photosPorte = async porteId => {
   const p = etat.portes.find(x => x.id === porteId);

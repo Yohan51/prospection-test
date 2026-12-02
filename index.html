@@ -2603,7 +2603,7 @@ function leadRdvList(leadId){
     <tr><td style="width:46px"><span class="chip ${r.type==='R1'?'chip-bleu':'chip-ambre'}">${r.type}</span></td>
     <td class="nowrap">${fmtDate(r.date)} ${r.heure?'· '+r.heure:''}</td>
     <td>${esc(r.compteRendu||'').slice(0,40)||'<span class="muted">—</span>'}</td>
-    <td class="right"><div class="flex gap" style="justify-content:flex-end;flex-wrap:wrap">${boutonsSmsRdv(r,LEADS.find(x=>x.id===leadId))}</div>${ligneSmsRdv(r,LEADS.find(x=>x.id===leadId))}</td></tr>`).join('')}</tbody></table></div>`;
+    <td class="right"><div class="flex gap" style="justify-content:flex-end;flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="openRdvEdit(${r.id})">Modifier</button>${boutonsSmsRdv(r,LEADS.find(x=>x.id===leadId))}</div>${ligneSmsRdv(r,LEADS.find(x=>x.id===leadId))}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function updateLeadField(id,field,value){
@@ -3533,11 +3533,44 @@ function openRdvForm(leadId,type){
     <button class="btn btn-primary" onclick="submitRdv(${leadId},'${type}')">Planifier le ${type}</button>`;
   openModal(`Planifier ${type}`, esc(l.nom), body, foot);
 }
+/* Modifier un RDV : date, heure, durée, note.
+   Date ou heure changée → la confirmation est à refaire (le relais l'envoie seul, avec « déplacé » si le client avait déjà la première),
+   l'agenda abonné se met à jour, et un R1 pris sur la carte est aussi déplacé sur la porte. */
+function openRdvEdit(id){
+  const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!l)return;
+  const d=+r.duree||60,durees=[30,45,60,90,120];if(!durees.includes(d))durees.push(d);
+  const body=`<div class="form-row">
+      <div class="field"><label>Date</label><input id="rv-date" type="date" value="${esc(r.date||todayISO())}"></div>
+      <div class="field"><label>Heure</label><input id="rv-heure" type="time" value="${esc(r.heure||'09:00')}"></div>
+      <div class="field"><label>Durée</label><select id="rv-duree">${durees.sort((a,b)=>a-b).map(m=>`<option value="${m}" ${m===d?'selected':''}>${m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+(m%60):'')}</option>`).join('')}</select></div>
+    </div>
+    <div class="field"><label>Note / objectif</label><textarea id="rv-note">${esc(r.compteRendu||'')}</textarea></div>
+    ${r.porte?'<p class="muted" style="font-size:12px">R1 pris sur la carte : la porte sera mise à jour aussi.</p>':''}
+    ${smsFait(r,'sms')&&telSmsPf(l.tel)?'<p class="muted" style="font-size:12px">Si la date ou l’heure change, un SMS « rendez-vous déplacé » sera proposé au client.</p>':''}`;
+  openModal(`Modifier le ${r.type}`,esc(l.nom),body,
+    `<button class="btn btn-ghost" onclick="openLeadDetail(${l.id})">Annuler</button><button class="btn btn-primary" onclick="submitRdvEdit(${r.id})">Enregistrer</button>`);
+}
+function submitRdvEdit(id){
+  const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!l)return;
+  const date=val('rv-date'),heure=val('rv-heure')||'09:00',duree=+val('rv-duree')||60;
+  if(!date){toast('Choisissez une date.','⚠️');return;}
+  const avant=cleRdv(r),dejaConfirme=!!(r.sms&&r.sms.envoye);
+  r.date=date;r.heure=heure;r.duree=duree;r.compteRendu=val('rv-note');
+  const deplace=cleRdv(r)!==avant;
+  if(deplace){
+    if(dejaConfirme)r.deplace=true;
+    if(debutRdv(r)>new Date())r.fait=false;
+    logAct(`${r.type} déplacé au ${fmtDate(date)} à ${heure}`,l.nom);
+    if(r.porte&&l.porteId)carteEnFond().then(w=>{if(w&&w.modifierR1Porte)w.modifierR1Porte(l.porteId,{date,heure,duree});}).catch(()=>{});
+  }
+  saveStore();toast(deplace?`${r.type} déplacé.`:'Rendez-vous mis à jour.','📅');
+  if(deplace&&telSmsPf(l.tel)&&debutRdv(r)>new Date())openRdvPlanifie(r.id);else openLeadDetail(l.id);
+}
 /* Juste après la planification : SMS de confirmation et calendrier en un geste */
 function openRdvPlanifie(id){
   const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!l)return;
   const tel=telSmsPf(l.tel);
-  openModal(`${r.type} planifié`,`${l.nom} · ${debutRdv(r).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})} à ${hTxt(debutRdv(r))}`,
+  openModal(`${r.type} ${r.deplace?'déplacé':'planifié'}`,`${l.nom} · ${debutRdv(r).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})} à ${hTxt(debutRdv(r))}`,
     `${tel?`<div class="sec-lbl">SMS de confirmation</div><p style="font-size:13px;color:var(--ardoise);white-space:pre-wrap;background:var(--bleu-pale);border-radius:var(--r-s);padding:10px 12px">${esc(texteSmsRdv(r,l,false))}</p>`
       :'<p class="muted" style="font-size:13px">Pas de numéro de portable sur la fiche : pas de SMS de confirmation possible.</p>'}`,
     `<button class="btn btn-ghost" onclick="openLeadDetail(${l.id})">Plus tard</button>${agendaAbonne()?'':`<button class="btn btn-outline" onclick="calendrierRdv(${r.id})">Calendrier</button>`}${tel?`<button class="btn btn-ambre" onclick="envoyerSmsRdv(${r.id},false);openLeadDetail(${l.id})">Envoyer le SMS</button>`:''}`);
@@ -3588,7 +3621,7 @@ function agendaTable(list){
         <td class="nowrap">${fmtDate(r.date)}${r.heure?' · '+r.heure:''}</td>
         <td>${l?`<span class="t-main" style="cursor:pointer" onclick="openLeadDetail(${l.id})">${esc(l.nom)}</span><div class="t-sub">${esc(l.ville)}</div>`:'<span class="muted">—</span>'}</td>
         ${showCom?`<td class="nowrap">${com?esc(com.name.split(' ')[0]):'—'}</td>`:''}
-        <td class="right">${l?`<button class="btn btn-outline btn-sm" onclick="calendrierRdv(${r.id})">Calendrier</button>`:''}</td>
+        <td class="right nowrap">${l?`<button class="btn btn-outline btn-sm" onclick="openRdvEdit(${r.id})">Modifier</button> <button class="btn btn-outline btn-sm" onclick="calendrierRdv(${r.id})">Calendrier</button>`:''}</td>
       </tr>`;
     }).join('')}</tbody></table></div>`;
 }
@@ -5389,6 +5422,7 @@ function texteSmsRdv(r,l,rappel,auto){
   if(rappel){const q=auto?'le '+d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}):jourLocal(d)===jourLocal(new Date())?'aujourd’hui':'demain '+d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
     return `Bonjour${nom}, petit rappel : nous avons rendez-vous ${q} à ${h}${lieu}. Merci de répondre à ce SMS pour me confirmer votre présence. À bientôt, ${signatureSms_()}`;}
   const jour=d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  if(r.deplace)return `Bonjour${nom}, comme convenu, notre ${r.type==='R2'?'second ':''}rendez-vous est déplacé au ${jour} à ${h}${lieu}. Merci de répondre à ce SMS pour me confirmer votre présence. À bientôt, ${signatureSms_()}`;
   if(r.type==='R2')return `Bonjour${nom}, suite à notre premier échange, je vous confirme notre second rendez-vous du ${jour} à ${h}${lieu}, pour vous présenter notre proposition. Merci de répondre à ce SMS pour me confirmer votre présence. À bientôt, ${signatureSms_()}`;
   return `Bonjour${nom}, je vous confirme notre rendez-vous du ${jour} à ${h}${lieu}. Merci de répondre à ce SMS pour me confirmer votre présence. À bientôt, ${signatureSms_()}`;
 }
@@ -5423,6 +5457,19 @@ function agendaPourAbonnement(){
     const ev=evenementRdv(r,l);if(!(ev.debut instanceof Date)||isNaN(ev.debut)||+ev.fin<depuis)continue;
     if(stage(l.stage).lost&&+ev.debut>Date.now()&&!r.fait)continue;      /* prospect perdu : RDV à venir retiré */
     out.push({uid:ev.uid,pour:r.commercialId||l.commercialId,debut:ev.debut.toISOString(),fin:ev.fin.toISOString(),titre:ev.titre,lieu:ev.lieu||'',notes:ev.notes||'',fait:!!r.fait});
+  }
+  /* Rappels « À rappeler le… » du suivi des échanges : journée entière (alerte à 9 h).
+     debut/fin = 9 h–9 h 15 pour un serveur plus ancien qui ne connaît pas « journee ». Un rappel fait disparaît de l'agenda. */
+  const limite=jourLocal(depuis);
+  for(const l of LEADS){
+    if(l.anonymise||stage(l.stage).lost)continue;
+    const c=rappelEnCours(l);if(!c||!c.rappel||c.rappel<limite)continue;
+    const d=new Date(c.rappel+'T09:00');if(isNaN(d))continue;
+    const tel=String(l.tel||'').replace(/[^+\d]/g,'');
+    out.push({uid:`pf-rap-${l.id}-${String(c.id).replace(/[^A-Za-z0-9_-]/g,'')}`.slice(0,80),pour:l.commercialId,journee:c.rappel,
+      debut:d.toISOString(),fin:new Date(+d+15*60000).toISOString(),
+      titre:`📞 Rappeler ${l.nom}${l.ville?' – '+l.ville:''}`,lieu:adrLead(l),
+      notes:[c.texte,tel&&`Tél. : ${l.tel}`,`${stage(l.stage).label}${l.montant?' · '+fmtMoney(l.montant)+' HT':''}`,tel&&`Appeler : tel:${tel}`].filter(Boolean).join('\n'),fait:false});
   }
   return out;
 }

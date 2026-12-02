@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.4.0'
+VERSION = '1.5.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -271,11 +271,20 @@ def agenda_ics(c, equipe):
         titre = e.get('titre', 'Rendez-vous')
         if equipe and e.get('pour') != c['id']:
             titre += ' (' + noms.get(e.get('pour'), e.get('pour') or '?').split(' ')[0] + ')'
-        lignes += ['BEGIN:VEVENT', 'UID:%s@sublime-toit' % e['uid'], 'DTSTAMP:' + maint, 'DTSTART:' + deb, 'DTEND:' + fin,
+        jour = str(e.get('journee') or '')
+        if re.match(r'^\d{4}-\d{2}-\d{2}$', jour):
+            # Rappel : journée entière, ne bloque pas l'agenda, alerte à 9 h le jour même
+            j = datetime.strptime(jour, '%Y-%m-%d')
+            quand = ['DTSTART;VALUE=DATE:' + j.strftime('%Y%m%d'), 'DTEND;VALUE=DATE:' + (j + timedelta(days=1)).strftime('%Y%m%d'), 'TRANSP:TRANSPARENT']
+            alerte = 'TRIGGER:PT9H'
+        else:
+            quand = ['DTSTART:' + deb, 'DTEND:' + fin, 'TRANSP:OPAQUE']
+            alerte = 'TRIGGER:-PT1H'
+        lignes += ['BEGIN:VEVENT', 'UID:%s@sublime-toit' % e['uid'], 'DTSTAMP:' + maint] + quand + [
                    'SUMMARY:' + ics_echap(titre), 'LOCATION:' + ics_echap(e.get('lieu')), 'DESCRIPTION:' + ics_echap(e.get('notes')),
-                   'STATUS:CONFIRMED', 'TRANSP:OPAQUE']
+                   'STATUS:CONFIRMED']
         if not e.get('fait'):
-            lignes += ['BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT1H', 'DESCRIPTION:' + ics_echap(titre), 'END:VALARM']
+            lignes += ['BEGIN:VALARM', 'ACTION:DISPLAY', alerte, 'DESCRIPTION:' + ics_echap(titre), 'END:VALARM']
         lignes.append('END:VEVENT')
     lignes.append('END:VCALENDAR')
     return ('\r\n'.join(ics_plier(l) for l in lignes) + '\r\n').encode('utf-8')
