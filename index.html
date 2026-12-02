@@ -181,6 +181,44 @@ a{color:inherit;text-decoration:none;}
 .cp-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin-left:6px;vertical-align:middle;border:1px solid var(--trait);border-radius:7px;background:var(--blanc);color:var(--gris);cursor:pointer;flex-shrink:0;}
 .cp-btn:hover{color:var(--bleu);border-color:var(--bleu);}
 .cp-btn.ok{color:var(--vert);border-color:var(--vert);}
+.ag-barre{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.ag-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ag-titre{font-size:15px;margin-left:6px;color:var(--encre)}.ag-titre::first-letter{text-transform:uppercase}
+.ag-sel{padding:6px 10px;border:1px solid #DDE3EA;border-radius:var(--r-s);font:inherit;font-size:13px;background:#fff}
+.ag-cal{background:#fff;border:1px solid #E3E8EE;border-radius:var(--r-m);overflow:hidden}
+.ag-tete,.ag-rappels,.ag-corps{display:grid;grid-template-columns:44px repeat(var(--n),minmax(0,1fr))}
+.ag-tete{border-bottom:1px solid #E3E8EE;background:#fff}
+.ag-jt{padding:8px 4px 6px;text-align:center;cursor:pointer;border-left:1px solid #EEF1F4;display:flex;flex-direction:column;align-items:center;gap:1px}
+.ag-js{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--gris)}
+.ag-jn{font-size:19px;font-weight:700;color:var(--encre);width:32px;height:32px;line-height:32px;border-radius:50%}
+.ag-jt.auj .ag-jn{background:var(--bleu);color:#fff}
+.ag-jl{font-size:10.5px;color:var(--gris)}
+.ag-jt.passe{opacity:.55}
+.ag-rappels{border-bottom:1px solid #E3E8EE;background:#FBFCFD}
+.ag-gl{font-size:9.5px;color:var(--gris);padding:6px 2px;text-align:right}
+.ag-rc{border-left:1px solid #EEF1F4;padding:3px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.ag-rp{font:inherit;font-size:11px;text-align:left;border:0;border-radius:5px;padding:3px 5px;background:#FDF1DE;color:#8A5A12;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.ag-corps{max-height:calc(100vh - 250px);min-height:360px;overflow-y:auto;position:relative}
+.ag-hl{height:var(--h);position:relative}
+.ag-hl span{position:absolute;top:-7px;right:6px;font-size:10.5px;color:var(--gris)}
+.ag-hl:first-child span{display:none}
+.ag-col{position:relative;border-left:1px solid #EEF1F4;cursor:copy}
+.ag-col.passe{background:repeating-linear-gradient(135deg,#FAFBFC,#FAFBFC 6px,#F4F6F8 6px,#F4F6F8 12px);cursor:default}
+.ag-col.auj{background:#F7FAFE}
+.ag-case{height:var(--h);border-top:1px solid #EEF1F4}
+.ag-case:nth-child(odd){background-image:linear-gradient(transparent calc(50% - .5px),#F5F7F9 calc(50% - .5px),#F5F7F9 calc(50% + .5px),transparent calc(50% + .5px))}
+.ag-ev{position:absolute;border:0;border-left:3px solid var(--c);border-radius:6px;background:color-mix(in srgb,var(--c) 14%,#fff);color:var(--encre);text-align:left;padding:3px 5px;font:inherit;overflow:hidden;cursor:pointer;display:flex;flex-direction:column;gap:1px;box-shadow:0 1px 2px rgba(16,24,40,.06);z-index:1}
+.ag-ev:hover{background:color-mix(in srgb,var(--c) 22%,#fff)}
+.ag-ev.fait,.ag-ev.passe{opacity:.6}
+.ag-h{font-size:10.5px;font-weight:700;color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-n{font-size:12px;font-weight:600;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.ag-v{font-size:10.5px;color:var(--gris);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-maint{position:absolute;left:0;right:0;height:2px;background:var(--rouge);z-index:2;pointer-events:none}
+.ag-maint::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--rouge)}
+.ag-aide{font-size:11.5px;padding:8px 12px;margin:0;border-top:1px solid #EEF1F4}
+.ag-res{max-height:50vh;overflow:auto}
+.ag-li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid #EEF1F4}
+@media (max-width:700px){.ag-barre>.ag-nav:last-child{width:100%}.ag-barre .seg{width:100%}.ag-barre .seg button{white-space:nowrap;padding:7px 4px}.ag-gl{font-size:0}.ag-gl::after{content:'📞';font-size:12px}.ag-titre{width:100%;margin:4px 0 0}.ag-tete,.ag-rappels,.ag-corps{grid-template-columns:34px repeat(var(--n),minmax(0,1fr))}.ag-hl span{right:3px;font-size:9.5px}.ag-n{font-size:11px}.ag-jn{font-size:16px;width:28px;height:28px;line-height:28px}}
 .cp-cell{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;}
 .cp-cell>:first-child{min-width:0;overflow-wrap:break-word}.cp-cell>.b-copie,.cp-cell>button{flex:none}
 .adr-sug{position:absolute;left:0;right:0;top:100%;z-index:50;background:var(--blanc);border:1px solid var(--trait-fort);border-radius:var(--r-s);box-shadow:0 8px 24px rgba(10,30,50,.14);margin-top:4px;overflow:hidden;}
@@ -3681,7 +3719,7 @@ function submitRdvEdit(id){
     if(r.porte&&l.porteId)carteEnFond().then(w=>{if(w&&w.modifierR1Porte)w.modifierR1Porte(l.porteId,{date,heure,duree});}).catch(()=>{});
   }
   saveStore();toast(deplace?`${r.type} déplacé.`:'Rendez-vous mis à jour.','📅');
-  if(deplace&&telSmsPf(l.tel)&&debutRdv(r)>new Date())openRdvPlanifie(r.id);else openLeadDetail(l.id);
+  if(deplace&&telSmsPf(l.tel)&&debutRdv(r)>new Date())openRdvPlanifie(r.id);else if(currentView()==='agenda'){closeModal();renderAgenda();}else openLeadDetail(l.id);
 }
 /* Supprimer un RDV : retiré de la plateforme, des SMS automatiques et de l'agenda abonné ;
    R1 pris sur la carte → la porte n'a plus de date ; étape « planifié » ramenée à l'étape d'avant s'il n'en reste aucun.
@@ -3718,7 +3756,7 @@ function supprimerRdv(id){
       };
       return;
     }
-    if(l&&_leadOuvert===l.id)openLeadDetail(l.id);else{closeModal();if(currentView()==='agenda')renderAgenda();}
+    if(currentView()==='agenda'){closeModal();renderAgenda();}else if(l&&_leadOuvert===l.id)openLeadDetail(l.id);else closeModal();
   },'Supprimer',true);
 }
 /* Juste après la planification : SMS de confirmation et calendrier en un geste */
@@ -3739,24 +3777,178 @@ function submitRdv(leadId,type){
   if(type==='R1'&&['nouveau','contact'].includes(l.stage))l.stage='r1_plan';
   if(type==='R2'&&['r1_fait','r2_plan'].includes(l.stage)===false&&l.stage==='r1_fait')l.stage='r2_plan';
   logAct(type+' planifié le '+fmtDate(rdv.date),l.nom);
-  saveStore();closeModal();toast(type+' planifié.','📅');
+  saveStore();closeModal();toast(type+' planifié.','📅');if(currentView()==='agenda')renderAgenda();
   openRdvPlanifie(rdv.id);
 }
 
 /* ═══════════════════════════════════════════════════════════
    VUE : AGENDA (RDV du commercial / de tous pour la direction)
 ═══════════════════════════════════════════════════════════ */
+/* Vue calendrier : Jour / 3 jours / Semaine (grille horaire, créneaux libres visibles), ou Liste.
+   Toucher un créneau libre = planifier un RDV à cette heure ; toucher un RDV = ses actions. */
+const AG={vue:null,ref:null,com:null};
+const AG_H0=7,AG_H1=21;                      /* plage affichée (élargie si un RDV déborde) */
+const agMobile=()=>matchMedia('(max-width:700px)').matches;
+const agIso=d=>jourLocal(d);
+const agJour=iso=>new Date(iso+'T00:00');
+function agLundi(d){const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDate()-((x.getDay()+6)%7));return x;}
+function agCouleur(id){const pal=['#0C508C','#4CA234','#D98A1F','#8E44AD','#D1483C','#16808A'],i=Math.max(0,vendeurs().findIndex(c=>c.id===id));return pal[i%pal.length];}
+function agRdvs(){
+  let l=RDVS.filter(r=>!r.annule&&r.date);
+  if(session.role!=='direction')return l.filter(r=>r.commercialId===session.id);
+  return AG.com&&AG.com!=='tous'?l.filter(r=>r.commercialId===AG.com):l;
+}
+function agJours(){
+  const ref=new Date(AG.ref);ref.setHours(0,0,0,0);
+  if(AG.vue==='jour')return [agIso(ref)];
+  if(AG.vue==='3j')return [0,1,2].map(k=>{const d=new Date(ref);d.setDate(d.getDate()+k);return agIso(d);});
+  const lun=agLundi(ref),j=[0,1,2,3,4,5].map(k=>{const d=new Date(lun);d.setDate(d.getDate()+k);return agIso(d);});
+  const dim=new Date(lun);dim.setDate(dim.getDate()+6);
+  if(agRdvs().some(r=>r.date===agIso(dim)))j.push(agIso(dim));   /* dimanche seulement s'il y a un RDV */
+  return j;
+}
+function agTitre(jours){
+  const a=agJour(jours[0]),b=agJour(jours[jours.length-1]),m=d=>d.toLocaleDateString('fr-FR',{month:'long'});
+  if(jours.length===1)return a.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  return a.getMonth()===b.getMonth()?`${a.getDate()} – ${b.getDate()} ${m(b)} ${b.getFullYear()}`:`${a.getDate()} ${m(a)} – ${b.getDate()} ${m(b)}`;
+}
+function agDeplacer(sens){
+  if(sens===0){AG.ref=new Date();}
+  else{const d=new Date(AG.ref);d.setDate(d.getDate()+sens*(AG.vue==='jour'?1:AG.vue==='3j'?3:7));AG.ref=d;}
+  renderAgenda();
+}
+function agVue(v){AG.vue=v;try{localStorage.setItem(STORE_KEY+'_agVue',v);}catch(e){}renderAgenda();}
+
 VIEWS.agenda=function(){
-  return `<div class="toolbar"><div class="muted" style="font-size:13px">Vos rendez-vous à venir et passés. Un clic sur « Agenda » ajoute l'événement à Google Agenda.</div></div>
+  if(!AG.vue){let v=null;try{v=localStorage.getItem(STORE_KEY+'_agVue');}catch(e){}AG.vue=v||(agMobile()?'3j':'semaine');}
+  if(!AG.ref)AG.ref=new Date();
+  if(!AG.com)AG.com=session.role==='direction'?'tous':session.id;
+  const vues=[['jour','Jour'],['3j','3 jours'],['semaine','Semaine'],['liste','Liste']];
+  return `<div class="ag-barre">
+      <div class="ag-nav"><button class="btn btn-outline btn-sm" onclick="agDeplacer(-1)" aria-label="Précédent">‹</button>
+        <button class="btn btn-outline btn-sm" onclick="agDeplacer(0)">Aujourd’hui</button>
+        <button class="btn btn-outline btn-sm" onclick="agDeplacer(1)" aria-label="Suivant">›</button>
+        <b id="ag-titre" class="ag-titre"></b></div>
+      <div class="ag-nav">
+        ${session.role==='direction'?`<select class="ag-sel" onchange="AG.com=this.value;renderAgenda()"><option value="tous">Toute l’équipe</option>${vendeurs().map(c=>`<option value="${c.id}" ${AG.com===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}
+        <div class="seg">${vues.map(([k,t])=>`<button class="${AG.vue===k?'on':''}" onclick="agVue('${k}')">${t}</button>`).join('')}</div>
+      </div>
+    </div>
     <div id="agenda-body"></div>`;
 };
 VIEW_AFTER.agenda=function(){renderAgenda();};
 
 function renderAgenda(){
   const box=document.getElementById('agenda-body');if(!box)return;
-  let list=RDVS.slice();
-  if(session.role==='commercial')list=list.filter(r=>r.commercialId===session.id);
-  list.sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure));
+  document.querySelectorAll('.ag-barre .seg button').forEach(b=>b.classList.toggle('on',b.getAttribute('onclick').includes(`'${AG.vue}'`)));
+  if(AG.vue==='liste'){const t=document.getElementById('ag-titre');if(t)t.textContent='';return renderAgendaListe(box);}
+  const jours=agJours(),auj=todayISO(),tous=agRdvs(),H=agMobile()?46:52;
+  const t=document.getElementById('ag-titre');if(t)t.textContent=agTitre(jours);
+  let h0=AG_H0,h1=AG_H1;
+  for(const r of tous.filter(r=>jours.includes(r.date))){const d=debutRdv(r),f=new Date(+d+(r.duree||60)*6e4);h0=Math.min(h0,d.getHours());h1=Math.max(h1,f.getHours()+(f.getMinutes()?1:0));}
+  const heures=[];for(let h=h0;h<h1;h++)heures.push(h);
+  /* Rappels « À rappeler le… » : en haut de la journée */
+  const rappels=myLeads().filter(l=>session.role!=='direction'||AG.com==='tous'||l.commercialId===AG.com).map(l=>({l,c:rappelEnCours(l)})).filter(x=>x.c&&x.c.rappel);
+  const cols=jours.map(iso=>{
+    const liste=tous.filter(r=>r.date===iso).sort((a,b)=>debutRdv(a)-debutRdv(b));
+    /* RDV qui se chevauchent : côte à côte */
+    const pos=[];let groupe=[],finG=0;
+    const fermer=()=>{const n=Math.max(1,...groupe.map(g=>g.col+1));groupe.forEach(g=>g.n=n);groupe=[];};
+    for(const r of liste){
+      const d=+debutRdv(r),f=d+(r.duree||60)*6e4;
+      if(groupe.length&&d>=finG){fermer();}
+      const pris=new Set(groupe.filter(g=>g.f>d).map(g=>g.col));let col=0;while(pris.has(col))col++;
+      const g={r,d,f,col};groupe.push(g);pos.push(g);finG=Math.max(finG,f);
+    }
+    fermer();
+    const evts=pos.map(({r,d,f,col,n})=>{
+      const l=LEADS.find(x=>x.id===r.leadId)||{},debut=new Date(d),top=((debut.getHours()-h0)+debut.getMinutes()/60)*H,haut=Math.max(24,(f-d)/36e5*H-2);
+      const coul=session.role==='direction'&&AG.com==='tous'?agCouleur(r.commercialId):(r.type==='R2'?'var(--ambre)':'var(--bleu)');
+      const com=session.role==='direction'&&AG.com==='tous'?teamMember(r.commercialId):null;
+      return `<button class="ag-ev${r.fait?' fait':''}${iso<auj?' passe':''}" style="top:${top}px;height:${haut}px;left:calc(${col*100/n}% + 2px);width:calc(${100/n}% - 4px);--c:${coul}" onclick="event.stopPropagation();agOuvrirRdv(${r.id})" title="${esc(r.type+' '+(r.heure||'')+' – '+(l.nom||''))}">
+        <span class="ag-h">${esc(r.heure||'')} · ${r.type}${r.fait?' ✓':''}${com?' · '+esc(com.name.split(' ')[0]):''}</span>
+        <span class="ag-n">${l.typeClient?'🏢 ':''}${esc(l.nom||'Prospect supprimé')}</span>${haut>44&&l.ville?`<span class="ag-v">${esc(l.ville)}</span>`:''}</button>`;
+    }).join('');
+    const rp=rappels.filter(x=>x.c.rappel===iso);
+    const j=agJour(iso),libre=Math.max(0,10-liste.reduce((t,r)=>{const d=debutRdv(r),hh=d.getHours()+d.getMinutes()/60;return t+(hh<19&&hh>=9?Math.min(r.duree||60,(19-hh)*60)/60:0);},0));
+    return {iso,j,liste,evts,rp,libre};
+  });
+  const maint=new Date(),ligneMaint=jours.includes(auj)&&maint.getHours()>=h0&&maint.getHours()<h1?((maint.getHours()-h0)+maint.getMinutes()/60)*H:null;
+  box.innerHTML=`<div class="ag-cal" style="--h:${H}px;--n:${jours.length}">
+    <div class="ag-tete"><div class="ag-gout"></div>${cols.map(c=>`<div class="ag-jt${c.iso===auj?' auj':''}${c.iso<auj?' passe':''}" onclick="AG.ref=agJour('${c.iso}');agVue('jour')">
+      <span class="ag-js">${c.j.toLocaleDateString('fr-FR',{weekday:'short'}).replace('.','')}</span><span class="ag-jn">${c.j.getDate()}</span>
+      <span class="ag-jl">${c.liste.length?c.liste.length+' RDV':c.iso<auj?'':'libre'}</span></div>`).join('')}</div>
+    ${cols.some(c=>c.rp.length)?`<div class="ag-rappels"><div class="ag-gout ag-gl">Rappels</div>${cols.map(c=>`<div class="ag-rc">${c.rp.map(x=>`<button class="ag-rp" onclick="openLeadDetail(${x.l.id})" title="${esc(x.c.texte||'')}">📞 ${esc(x.l.nom)}</button>`).join('')}</div>`).join('')}</div>`:''}
+    <div class="ag-corps" id="ag-corps">
+      <div class="ag-gout">${heures.map(h=>`<div class="ag-hl"><span>${h}h</span></div>`).join('')}</div>
+      ${cols.map(c=>`<div class="ag-col${c.iso===auj?' auj':''}${c.iso<auj?' passe':''}" data-iso="${c.iso}" onclick="agCreneau(event,'${c.iso}',${h0},${H})">
+        ${heures.map(()=>'<div class="ag-case"></div>').join('')}${c.evts}
+        ${c.iso===auj&&ligneMaint!==null?`<div class="ag-maint" style="top:${ligneMaint}px"></div>`:''}</div>`).join('')}
+    </div>
+    <p class="muted ag-aide">Touchez un créneau libre pour y planifier un RDV${agMobile()?' · glissez pour changer de jours':''}.</p>
+  </div>`;
+  const corps=document.getElementById('ag-corps');
+  if(corps){
+    corps.scrollTop=Math.max(0,((ligneMaint!==null?maint.getHours()-1:8)-h0)*H);
+    /* Glisser à gauche / à droite pour changer de période (téléphone) */
+    let x0=null,y0=null;
+    corps.addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY;},{passive:true});
+    corps.addEventListener('touchend',e=>{if(x0===null)return;const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;x0=null;if(Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy))agDeplacer(dx<0?1:-1);},{passive:true});
+  }
+}
+function agCreneau(e,iso,h0,H){
+  if(e.target.closest('.ag-ev'))return;
+  const col=e.currentTarget,y=e.clientY-col.getBoundingClientRect().top;
+  let m=Math.round((h0*60+y/H*60)/30)*30;m=Math.max(0,Math.min(m,23*60+30));
+  const heure=`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`;
+  if(iso<todayISO()){toast('Ce jour est passé.','⚠️');return;}
+  agNouveauRdv(iso,heure);
+}
+/* Planifier depuis l'agenda : choisir le prospect puis le type */
+function agNouveauRdv(iso,heure){
+  const leads=myLeads().filter(l=>!l.anonymise&&!stage(l.stage).lost&&!stage(l.stage).won);
+  const quand=`${agJour(iso).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})} à ${heure.replace(':00','h').replace(':','h')}`;
+  openModal('Nouveau rendez-vous',quand,`
+    <div class="field"><label>Prospect</label><input id="ag-q" placeholder="Rechercher un nom, une ville…" autocomplete="off" oninput="agFiltrer()"></div>
+    <div id="ag-res" class="ag-res"></div>
+    <p class="muted" style="font-size:12px;margin-top:8px">Nouveau client ? Créez d’abord la fiche dans « Mes prospects ».</p>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>`);
+  window._agCible={iso,heure,leads};agFiltrer();
+  setTimeout(()=>{const q=document.getElementById('ag-q');if(q&&!agMobile())q.focus();},50);
+}
+const agNorm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+function agFiltrer(){
+  const c=window._agCible,box=document.getElementById('ag-res');if(!c||!box)return;
+  const q=agNorm(val('ag-q'));
+  const liste=c.leads.filter(l=>!q||agNorm(l.nom+' '+(l.ville||'')).includes(q)).slice(0,12);
+  box.innerHTML=liste.length?liste.map(l=>{const t=['nouveau','contact','r1_plan'].includes(l.stage)?'R1':'R2';
+    return `<div class="ag-li"><div><div class="t-main">${esc(l.nom)}</div><div class="t-sub">${esc([stage(l.stage).label,l.ville].filter(Boolean).join(' · '))}</div></div>
+      <div class="flex gap"><button class="btn ${t==='R1'?'btn-primary':'btn-outline'} btn-sm" onclick="agPlanifier(${l.id},'R1')">R1</button><button class="btn ${t==='R2'?'btn-primary':'btn-outline'} btn-sm" onclick="agPlanifier(${l.id},'R2')">R2</button></div></div>`;}).join('')
+    :'<p class="muted" style="font-size:13px">Aucun prospect trouvé.</p>';
+}
+function agPlanifier(leadId,type){
+  const c=window._agCible;openRdvForm(leadId,type);
+  const d=document.getElementById('rv-date'),h=document.getElementById('rv-heure');if(d)d.value=c.iso;if(h)h.value=c.heure;
+}
+/* Toucher un RDV dans l'agenda */
+function agOuvrirRdv(id){
+  const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!r)return;
+  const d=debutRdv(r),f=new Date(+d+(r.duree||60)*6e4),tel=l&&String(l.tel||'').replace(/[^+\d]/g,''),com=teamMember(r.commercialId);
+  const gps=l&&(l.lat?`https://waze.com/ul?ll=${l.lat},${l.lng}&navigate=yes`:adrLead(l)?`https://waze.com/ul?q=${encodeURIComponent(adrLead(l))}&navigate=yes`:'');
+  openModal(`${r.type} · ${hTxt(d)} – ${hTxt(f)}`,d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}),
+    `${l?`<div class="t-main" style="font-size:15px">${esc(l.nom)}</div><div class="t-sub" style="margin:2px 0 10px">${esc(adrLead(l)||l.ville||'')}</div>`:'<p class="muted">Prospect supprimé.</p>'}
+     ${com&&session.role==='direction'?`<p class="t-sub">Commercial : ${esc(com.name)}</p>`:''}
+     ${r.compteRendu?`<p style="font-size:13px;white-space:pre-wrap;color:var(--ardoise);margin-top:6px">${esc(r.compteRendu)}</p>`:''}
+     ${r.fait?'<p><span class="chip chip-vert">✓ Fait</span></p>':''}
+     <div class="flex gap" style="flex-wrap:wrap;margin-top:12px">
+       ${tel?`<a class="btn btn-outline btn-sm" href="tel:${esc(tel)}">📞 Appeler</a>`:''}
+       ${gps?`<a class="btn btn-outline btn-sm" href="${esc(gps)}" target="_blank" rel="noopener">🚗 Waze</a>`:''}
+       ${l?`<button class="btn btn-outline btn-sm" onclick="openLeadDetail(${l.id})">Fiche prospect</button>`:''}
+     </div>`,
+    `<button class="btn btn-danger btn-sm" onclick="supprimerRdv(${r.id})">Supprimer</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="closeModal()">Fermer</button>${l?`<button class="btn btn-primary" onclick="openRdvEdit(${r.id})">Modifier</button>`:''}`);
+}
+function renderAgendaListe(box){
+  const list=agRdvs().sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure));
   const today=todayISO();
   const avenir=list.filter(r=>r.date>=today);
   const passes=list.filter(r=>r.date<today).reverse();
