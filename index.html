@@ -1900,7 +1900,7 @@ function wProchainsRdv(){
   if(dashIsCom())list=list.filter(rv=>rv.commercialId===session.id);
   list.sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure));
   const rows=list.slice(0,7).map(rv=>{const l=LEADS.find(x=>x.id===rv.leadId);
-    return `<tr onclick="openLeadDetail(${rv.leadId})" style="cursor:pointer"><td style="width:46px"><span class="chip ${rv.type==='R1'?'chip-bleu':'chip-ambre'}">${rv.type}</span></td><td><div class="t-main">${l?esc(l.nom):'—'}</div><div class="t-sub">${l?esc(l.ville||''):''}</div></td><td class="nowrap">${fmtDate(rv.date)}${rv.heure?' · '+rv.heure:''}</td><td class="right"><a class="btn btn-ghost btn-sm" href="${gcalLink(rv,rv.leadId)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Agenda</a></td></tr>`;}).join('');
+    return `<tr onclick="${l?`openLeadDetail(${rv.leadId})`:`agOuvrirRdv(${rv.id})`}" style="cursor:pointer"><td style="width:46px"><span class="chip ${rv.type==='R1'?'chip-bleu':rv.type==='Autre'?'chip-gris':'chip-ambre'}">${rv.type==='Autre'?'RDV':rv.type}</span></td><td><div class="t-main">${rv.type==='Autre'?esc(rv.titre||'Rendez-vous')+(l?' – '+esc(l.nom):''):l?esc(l.nom):'—'}</div><div class="t-sub">${l?esc(l.ville||''):''}</div></td><td class="nowrap">${fmtDate(rv.date)}${rv.heure?' · '+rv.heure:''}</td><td class="right"><a class="btn btn-ghost btn-sm" href="${gcalLink(rv,rv.leadId)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">Agenda</a></td></tr>`;}).join('');
   return cardFlush('Prochains RDV',list.length+' à venir',rows?`<div class="tbl-wrap"><table><tbody>${rows}</tbody></table></div>`:emptyMini('Aucun RDV planifié.'),`<button class="btn btn-outline btn-sm" onclick="go('agenda')">Agenda</button>`);
 }
 /* À relancer */
@@ -3696,34 +3696,36 @@ function openRdvForm(leadId,type){
    Date ou heure changée → la confirmation est à refaire (le relais l'envoie seul, avec « déplacé » si le client avait déjà la première),
    l'agenda abonné se met à jour, et un R1 pris sur la carte est aussi déplacé sur la porte. */
 function openRdvEdit(id){
-  const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!l)return;
+  const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!r||(!l&&r.type!=='Autre'))return;
   const d=+r.duree||60,durees=[30,45,60,90,120];if(!durees.includes(d))durees.push(d);
   const body=`<div class="form-row">
       <div class="field"><label>Date</label><input id="rv-date" type="date" value="${esc(r.date||todayISO())}"></div>
       <div class="field"><label>Heure</label><input id="rv-heure" type="time" value="${esc(r.heure||'09:00')}"></div>
       <div class="field"><label>Durée</label><select id="rv-duree">${durees.sort((a,b)=>a-b).map(m=>`<option value="${m}" ${m===d?'selected':''}>${m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+(m%60):'')}</option>`).join('')}</select></div>
     </div>
+    ${r.type==='Autre'?`<div class="field"><label>Objet *</label><input id="rv-titre" value="${esc(r.titre||'')}"></div>${l?'':`<div class="field"><label>Lieu</label><input id="rv-lieu" value="${esc(r.lieu||'')}"></div>`}`:''}
     <div class="field"><label>Note / objectif</label><textarea id="rv-note">${esc(r.compteRendu||'')}</textarea></div>
     ${r.porte?'<p class="muted" style="font-size:12px">R1 pris sur la carte : la porte sera mise à jour aussi.</p>':''}
-    ${smsFait(r,'sms')&&telSmsPf(l.tel)?'<p class="muted" style="font-size:12px">Si la date ou l’heure change, un SMS « rendez-vous déplacé » sera proposé au client.</p>':''}`;
-  openModal(`Modifier le ${r.type}`,esc(l.nom),body,
-    `<button class="btn btn-danger btn-sm" onclick="supprimerRdv(${r.id})">Supprimer</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="openLeadDetail(${l.id})">Annuler</button><button class="btn btn-primary" onclick="submitRdvEdit(${r.id})">Enregistrer</button>`);
+    ${l&&smsFait(r,'sms')&&telSmsPf(l.tel)?'<p class="muted" style="font-size:12px">Si la date ou l’heure change, un SMS « rendez-vous déplacé » sera proposé au client.</p>':''}`;
+  openModal(r.type==='Autre'?'Modifier le rendez-vous':`Modifier le ${r.type}`,l?esc(l.nom):'',body,
+    `<button class="btn btn-danger btn-sm" onclick="supprimerRdv(${r.id})">Supprimer</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="${l&&currentView()!=='agenda'?`openLeadDetail(${l.id})`:'closeModal()'}">Annuler</button><button class="btn btn-primary" onclick="submitRdvEdit(${r.id})">Enregistrer</button>`);
 }
 function submitRdvEdit(id){
-  const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!l)return;
+  const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!r||(!l&&r.type!=='Autre'))return;
   const date=val('rv-date'),heure=val('rv-heure')||'09:00',duree=+val('rv-duree')||60;
   if(!date){toast('Choisissez une date.','⚠️');return;}
+  if(r.type==='Autre'){if(!val('rv-titre').trim()){toast('Indiquez l’objet du rendez-vous.','⚠️');return;}r.titre=val('rv-titre').trim();if(!l)r.lieu=val('rv-lieu').trim();}
   const avant=cleRdv(r),dejaConfirme=!!(r.sms&&r.sms.envoye);
   r.date=date;r.heure=heure;r.duree=duree;r.compteRendu=val('rv-note');
   const deplace=cleRdv(r)!==avant;
   if(deplace){
     if(dejaConfirme)r.deplace=true;
     if(debutRdv(r)>new Date())r.fait=false;
-    logAct(`${r.type} déplacé au ${fmtDate(date)} à ${heure}`,l.nom);
-    if(r.porte&&l.porteId)carteEnFond().then(w=>{if(w&&w.modifierR1Porte)w.modifierR1Porte(l.porteId,{date,heure,duree});}).catch(()=>{});
+    logAct(`${r.type==='Autre'?r.titre:r.type} déplacé au ${fmtDate(date)} à ${heure}`,l?l.nom:'');
+    if(l&&r.porte&&l.porteId)carteEnFond().then(w=>{if(w&&w.modifierR1Porte)w.modifierR1Porte(l.porteId,{date,heure,duree});}).catch(()=>{});
   }
   saveStore();toast(deplace?`${r.type} déplacé.`:'Rendez-vous mis à jour.','📅');
-  if(deplace&&telSmsPf(l.tel)&&debutRdv(r)>new Date())openRdvPlanifie(r.id);else if(currentView()==='agenda'){closeModal();renderAgenda();}else openLeadDetail(l.id);
+  if(l&&r.type!=='Autre'&&deplace&&telSmsPf(l.tel)&&debutRdv(r)>new Date())openRdvPlanifie(r.id);else if(currentView()==='agenda'){closeModal();renderAgenda();}else openLeadDetail(l.id);
 }
 /* Supprimer un RDV : retiré de la plateforme, des SMS automatiques et de l'agenda abonné ;
    R1 pris sur la carte → la porte n'a plus de date ; étape « planifié » ramenée à l'étape d'avant s'il n'en reste aucun.
@@ -3736,7 +3738,8 @@ function supprimerRdv(id){
   const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!r)return;
   const quand=`${fmtDate(r.date)}${r.heure?' à '+r.heure:''}`,aVenir=debutRdv(r)>new Date();
   const prevenir=!!(l&&aVenir&&r.sms&&r.sms.envoye&&telSmsPf(l.tel));
-  confirmModal(`Supprimer le ${r.type}`,`Supprimer le ${r.type} du ${quand}${l?' avec '+l.nom:''} ?`
+  const nomR=r.type==='Autre'?`le rendez-vous « ${r.titre||''} »`:`le ${r.type}`;
+  confirmModal(`Supprimer ${nomR}`,`Supprimer ${nomR} du ${quand}${l?' avec '+l.nom:''} ?`
     +(aVenir?' Les SMS automatiques prévus sont annulés'+(agendaAbonne()?' et il disparaîtra de votre agenda « Sublime Toit » (sous 15 min environ)':'')+'.':'')
     +(r.porte?' La date du R1 sera aussi retirée de la porte sur la carte.':''),()=>{
     RDVS=RDVS.filter(x=>x.id!==id);
@@ -3760,7 +3763,7 @@ function supprimerRdv(id){
       };
       return;
     }
-    if(currentView()==='agenda'){closeModal();renderAgenda();}else if(l&&_leadOuvert===l.id)openLeadDetail(l.id);else closeModal();
+    if(currentView()==='agenda'){closeModal();renderAgenda();}else if(l&&_leadOuvert===l.id)openLeadDetail(l.id);else{closeModal();const v=currentView();if(v==='dashboard')go(v);}
   },'Supprimer',true);
 }
 /* Juste après la planification : SMS de confirmation et calendrier en un geste */
@@ -3835,6 +3838,7 @@ VIEWS.agenda=function(){
         <b id="ag-titre" class="ag-titre"></b></div>
       <div class="ag-nav">
         ${session.role==='direction'?`<select class="ag-sel" onchange="AG.com=this.value;renderAgenda()"><option value="tous">Toute l’équipe</option>${vendeurs().map(c=>`<option value="${c.id}" ${AG.com===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}
+        <button class="btn btn-primary btn-sm" onclick="agPlusRdv()">+ RDV</button>
         <button class="btn btn-outline btn-sm" onclick="openAgendasPerso()" title="Afficher vos agendas personnels (iCloud, Google…)">📅 Agendas perso</button>
         <div class="seg">${vues.map(([k,t])=>`<button class="${AG.vue===k?'on':''}" onclick="agVue('${k}')">${t}</button>`).join('')}</div>
       </div>
@@ -3882,11 +3886,11 @@ function renderAgenda(){
           <span class="ag-h">${hTxt(new Date(x.debut))}${qui?' · '+esc(qui.name.split(' ')[0]):''}</span><span class="ag-n">${x.prive?'🔒 ':''}${esc(x.titre)}</span></button>`;
       }
       const l=LEADS.find(x=>x.id===r.leadId)||{},debut=new Date(d),top=((debut.getHours()-h0)+debut.getMinutes()/60)*H,haut=Math.max(24,(f-d)/36e5*H-2);
-      const coul=session.role==='direction'&&AG.com==='tous'?agCouleur(r.commercialId):(r.type==='R2'?'var(--ambre)':'var(--bleu)');
+      const coul=session.role==='direction'&&AG.com==='tous'?agCouleur(r.commercialId):(r.type==='R2'?'var(--ambre)':r.type==='Autre'?'#6B5CA5':'var(--bleu)');
       const com=session.role==='direction'&&AG.com==='tous'?teamMember(r.commercialId):null;
-      return `<button class="ag-ev${r.fait?' fait':''}${iso<auj?' passe':''}" style="top:${top}px;height:${haut}px;left:calc(${col*100/n}% + 2px);width:calc(${100/n}% - 4px);--c:${coul}" onclick="event.stopPropagation();agOuvrirRdv(${r.id})" title="${esc(r.type+' '+(r.heure||'')+' – '+(l.nom||''))}">
-        <span class="ag-h">${esc(r.heure||'')} · ${r.type}${r.fait?' ✓':''}${com?' · '+esc(com.name.split(' ')[0]):''}</span>
-        <span class="ag-n">${l.typeClient?'🏢 ':''}${esc(l.nom||'Prospect supprimé')}</span>${haut>44&&l.ville?`<span class="ag-v">${esc(l.ville)}</span>`:''}</button>`;
+      return `<button class="ag-ev${r.fait?' fait':''}${iso<auj?' passe':''}" style="top:${top}px;height:${haut}px;left:calc(${col*100/n}% + 2px);width:calc(${100/n}% - 4px);--c:${coul}" onclick="event.stopPropagation();agOuvrirRdv(${r.id})" title="${esc((r.type==='Autre'?r.titre:r.type)+' '+(r.heure||'')+(l.nom?' – '+l.nom:''))}">
+        <span class="ag-h">${esc(r.heure||'')} · ${r.type==='Autre'?'':r.type}${r.fait?' ✓':''}${com?' · '+esc(com.name.split(' ')[0]):''}</span>
+        <span class="ag-n">${r.type==='Autre'?esc(r.titre||'Rendez-vous')+(l.nom?' – '+esc(l.nom):''):(l.typeClient?'🏢 ':'')+esc(l.nom||'Prospect supprimé')}</span>${haut>44&&l.ville?`<span class="ag-v">${esc(l.ville)}</span>`:''}</button>`;
     }).join('');
     const rp=rappels.filter(x=>x.c.rappel===iso),pjour=persoJour.filter(x=>x.jour<=iso&&x.jourFin>=iso);
     const j=agJour(iso),libre=Math.max(0,10-liste.reduce((t,r)=>{const d=debutRdv(r),hh=d.getHours()+d.getMinutes()/60;return t+(hh<19&&hh>=9?Math.min(r.duree||60,(19-hh)*60)/60:0);},0));
@@ -4005,39 +4009,125 @@ function agCreneau(e,iso,h0,H){
   if(iso<todayISO()){toast('Ce jour est passé.','⚠️');return;}
   agNouveauRdv(iso,heure);
 }
-/* Planifier depuis l'agenda : choisir le prospect puis le type */
-function agNouveauRdv(iso,heure){
-  const leads=myLeads().filter(l=>!l.anonymise&&!stage(l.stage).lost&&!stage(l.stage).won);
-  const quand=`${agJour(iso).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})} à ${heure.replace(':00','h').replace(':','h')}`;
-  openModal('Nouveau rendez-vous',quand,`
-    <div class="field"><label>Prospect</label><input id="ag-q" placeholder="Rechercher un nom, une ville…" autocomplete="off" oninput="agFiltrer()"></div>
-    <div id="ag-res" class="ag-res"></div>
-    <p class="muted" style="font-size:12px;margin-top:8px">Nouveau client ? Créez d’abord la fiche dans « Mes prospects ».</p>`,
-    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>`);
-  window._agCible={iso,heure,leads};agFiltrer();
-  setTimeout(()=>{const q=document.getElementById('ag-q');if(q&&!agMobile())q.focus();},50);
+/* ─────────── Nouveau RDV depuis l'agenda ───────────
+   R1 / R2 rattaché à un prospect existant ou créé sur place ; « Autre » (réunion, salon…) avec ou sans prospect. */
+const DUREES_RDV=[30,45,60,90,120,180];
+const dureeTxt_=m=>m<60?m+' min':Math.floor(m/60)+' h'+(m%60?' '+(m%60):'');
+const agNorm=t=>String(t||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();
+function agPlusRdv(){
+  const n=new Date(),base=AG.vue==='jour'&&AG.ref?new Date(AG.ref):n;
+  let iso=agIso(base),m=9*60;
+  if(iso===todayISO()){m=Math.ceil((n.getHours()*60+n.getMinutes()+15)/30)*30;if(m>20*60){const d=new Date(n);d.setDate(d.getDate()+1);iso=agIso(d);m=9*60;}}
+  if(iso<todayISO()){iso=todayISO();}
+  agNouveauRdv(iso,`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`);
 }
-const agNorm=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-function agFiltrer(){
-  const c=window._agCible,box=document.getElementById('ag-res');if(!c||!box)return;
-  const q=agNorm(val('ag-q'));
-  const liste=c.leads.filter(l=>!q||agNorm(l.nom+' '+(l.ville||'')).includes(q)).slice(0,12);
-  box.innerHTML=liste.length?liste.map(l=>{const t=['nouveau','contact','r1_plan'].includes(l.stage)?'R1':'R2';
-    return `<div class="ag-li"><div><div class="t-main">${esc(l.nom)}</div><div class="t-sub">${esc([stage(l.stage).label,l.ville].filter(Boolean).join(' · '))}</div></div>
-      <div class="flex gap"><button class="btn ${t==='R1'?'btn-primary':'btn-outline'} btn-sm" onclick="agPlanifier(${l.id},'R1')">R1</button><button class="btn ${t==='R2'?'btn-primary':'btn-outline'} btn-sm" onclick="agPlanifier(${l.id},'R2')">R2</button></div></div>`;}).join('')
-    :'<p class="muted" style="font-size:13px">Aucun prospect trouvé.</p>';
+function agNouveauRdv(iso,heure,leadId){
+  const dir=session.role==='direction',com=dir&&AG.com&&AG.com!=='tous'?AG.com:session.id;
+  window._nr={type:'R1',leadId:null,nouveau:false};
+  openModal('Nouveau rendez-vous','Saisi directement dans l’agenda',`
+    <div class="form-row">
+      <div class="field"><label>Date</label><input id="nr-date" type="date" value="${esc(iso)}"></div>
+      <div class="field"><label>Heure</label><input id="nr-heure" type="time" value="${esc(heure)}" step="300"></div>
+      <div class="field"><label>Durée</label><select id="nr-duree">${DUREES_RDV.map(m=>`<option value="${m}" ${m===60?'selected':''}>${dureeTxt_(m)}</option>`).join('')}</select></div>
+    </div>
+    <div class="field"><label>Type</label><div class="seg" id="nr-type" style="display:flex">${[['R1','R1'],['R2','R2'],['Autre','Autre']].map(([k,t])=>`<button type="button" data-t="${k}" class="${k==='R1'?'on':''}" onclick="nrType('${k}')">${t}</button>`).join('')}</div></div>
+    <div class="field" id="nr-titre-f" style="display:none"><label>Objet *</label><input id="nr-titre" placeholder="Réunion d’équipe, salon de l’habitat, visite chantier…"></div>
+    <div class="field"><label id="nr-pl">Prospect *</label>
+      <div id="nr-choisi"></div>
+      <div id="nr-cherche"><input id="nr-q" placeholder="Rechercher un prospect (nom, ville)…" autocomplete="off" oninput="nrFiltrer()">
+        <div id="nr-res" class="ag-res" style="max-height:210px"></div>
+        <button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="nrNouveau(true)">+ Nouveau prospect</button></div>
+      <div id="nr-nouveau" style="display:none;background:var(--bleu-pale);border-radius:var(--r-s);padding:12px 12px 2px">
+        <div class="form-row">
+          <div class="field" style="max-width:120px"><label>Civilité</label><select id="nr-civ"><option value="">—</option>${CIVILITES.map(c=>`<option>${c[0]}</option>`).join('')}</select></div>
+          <div class="field"><label>Prénom</label><input id="nr-prenom" placeholder="facultatif" autocapitalize="words"></div>
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Nom *</label><input id="nr-nomf" autocapitalize="words"></div>
+          <div class="field"><label>Téléphone</label><input id="nr-tel" type="tel" placeholder="06 …"></div>
+        </div>
+        <div class="field"><label>Adresse du chantier</label><input id="nr-adresse" placeholder="Commencez à taper l’adresse…"></div>
+        <div class="form-row"><div class="field"><label>Code postal</label><input id="nr-cp"></div><div class="field"><label>Ville</label><input id="nr-ville"></div></div>
+        <p style="font-size:12px;margin:-4px 0 10px"><a href="#" onclick="nrNouveau(false);return false" style="color:var(--bleu)">← Choisir plutôt un prospect existant</a> · pro, syndic, e-mail… : à compléter ensuite sur la fiche.</p>
+      </div>
+    </div>
+    <div class="field" id="nr-lieu-f" style="display:none"><label>Lieu</label><input id="nr-lieu" placeholder="facultatif"></div>
+    ${dir?`<div class="field"><label>Dans l’agenda de</label><select id="nr-com">${vendeurs().map(c=>`<option value="${c.id}" ${c.id===com?'selected':''}>${esc(c.name)}</option>`).join('')}</select></div>`:''}
+    <div class="field"><label>Note</label><textarea id="nr-note" placeholder="Préparation, points à aborder…"></textarea></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="nrEnregistrer()">Enregistrer le RDV</button>`);
+  brancherAdresse('nr');nrFiltrer();
+  if(leadId)nrChoisir(leadId);
+  setTimeout(()=>{const q=document.getElementById('nr-q');if(q&&!agMobile()&&!leadId)q.focus();},60);
 }
-function agPlanifier(leadId,type){
-  const c=window._agCible;openRdvForm(leadId,type);
-  const d=document.getElementById('rv-date'),h=document.getElementById('rv-heure');if(d)d.value=c.iso;if(h)h.value=c.heure;
+function nrType(t){
+  window._nr.type=t;
+  document.querySelectorAll('#nr-type button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  const autre=t==='Autre',vu=(id,on)=>{const e=document.getElementById(id);if(e)e.style.display=on?'':'none';};
+  vu('nr-titre-f',autre);vu('nr-lieu-f',autre&&!window._nr.leadId&&!window._nr.nouveau);
+  document.getElementById('nr-pl').textContent=autre?'Rattacher à un prospect (facultatif)':'Prospect *';
+  if(autre){const d=document.getElementById('nr-duree');if(d&&d.value==='60'&&!window._nr.dureeTouchee)d.value='60';}
+}
+function nrFiltrer(){
+  const box=document.getElementById('nr-res');if(!box)return;
+  const q=agNorm(val('nr-q'));
+  const dir=session.role==='direction',com=dir?val('nr-com'):session.id;
+  const leads=(dir?LEADS:myLeads()).filter(l=>!l.anonymise&&!stage(l.stage).lost&&(!q?(!dir||l.commercialId===com):agNorm(l.nom+' '+(l.ville||'')+' '+(l.tel||'')).includes(q)))
+    .sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))).slice(0,q?15:6);
+  box.innerHTML=(q?'':'<div class="t-sub" style="margin:6px 0 2px">Derniers prospects :</div>')+(leads.length?leads.map(l=>`<button type="button" class="ag-li" style="width:100%;background:none;border:0;border-bottom:1px solid #EEF1F4;text-align:left;cursor:pointer;font:inherit" onclick="nrChoisir(${l.id})">
+      <div><div class="t-main">${l.typeClient?'🏢 ':''}${esc(l.nom)}</div><div class="t-sub">${esc([stage(l.stage).label,l.ville].filter(Boolean).join(' · '))}</div></div><span class="t-sub">Choisir ›</span></button>`).join('')
+    :'<p class="muted" style="font-size:13px;margin:6px 0">Aucun prospect trouvé. Créez-le avec « + Nouveau prospect ».</p>');
+}
+function nrChoisir(id){
+  const l=LEADS.find(x=>x.id===id);if(!l)return;
+  window._nr.leadId=id;window._nr.nouveau=false;
+  if(window._nr.type!=='Autre')nrType(['nouveau','contact','r1_plan'].includes(l.stage)?'R1':'R2');else nrType('Autre');
+  document.getElementById('nr-choisi').innerHTML=`<div class="ag-li" style="background:var(--bleu-pale);border-radius:var(--r-s);padding:9px 12px;border:0">
+    <div><div class="t-main">${l.typeClient?'🏢 ':''}${esc(l.nom)}</div><div class="t-sub">${esc([stage(l.stage).label,adrLead(l)||l.ville].filter(Boolean).join(' · '))}</div></div>
+    <button type="button" class="btn btn-ghost btn-sm" onclick="nrChanger()">Changer</button></div>`;
+  document.getElementById('nr-cherche').style.display='none';document.getElementById('nr-nouveau').style.display='none';
+  const dir=session.role==='direction',c=document.getElementById('nr-com');if(dir&&c&&l.commercialId)c.value=l.commercialId;
+}
+function nrChanger(){window._nr.leadId=null;document.getElementById('nr-choisi').innerHTML='';document.getElementById('nr-cherche').style.display='';nrType(window._nr.type);nrFiltrer();}
+function nrNouveau(oui){
+  window._nr.nouveau=oui;window._nr.leadId=null;document.getElementById('nr-choisi').innerHTML='';
+  document.getElementById('nr-cherche').style.display=oui?'none':'';document.getElementById('nr-nouveau').style.display=oui?'':'none';
+  if(oui){const q=val('nr-q').trim();if(q&&!val('nr-nomf'))document.getElementById('nr-nomf').value=q;setTimeout(()=>document.getElementById(val('nr-nomf')?'nr-tel':'nr-nomf').focus(),30);}
+  nrType(window._nr.type);
+}
+function nrEnregistrer(){
+  const n=window._nr,type=n.type,date=val('nr-date'),heure=val('nr-heure'),duree=+val('nr-duree')||60;
+  const dir=session.role==='direction',com=dir?val('nr-com'):session.id;
+  if(!date||!heure){toast('Choisissez la date et l’heure.','⚠️');return;}
+  if(type==='Autre'&&!val('nr-titre').trim()){toast('Indiquez l’objet du rendez-vous.','⚠️');return;}
+  if(type!=='Autre'&&!n.leadId&&!n.nouveau){toast('Choisissez le prospect ou créez-le.','⚠️');return;}
+  let l=n.leadId?LEADS.find(x=>x.id===n.leadId):null;
+  if(n.nouveau){
+    if(!val('nr-nomf').trim()){toast('Le nom du nouveau prospect est obligatoire.','⚠️');return;}
+    const civ=val('nr-civ'),prenom=val('nr-prenom').trim().split(/\s+/).filter(Boolean).map(x=>x.split('-').map(majInit).join('-')).join(' '),nomF=nomPropre(val('nr-nomf'));
+    l={id:SEQ.lead++,stage:'nouveau',createdAt:todayISO(),lat:null,lng:null,civ,prenom,nomF,nom:nomAffiche(civ,prenom,nomF),typeClient:'',entreprise:null,
+      tel:val('nr-tel').trim(),email:'',adresse:val('nr-adresse').trim(),cp:val('nr-cp').trim(),ville:val('nr-ville').trim(),
+      prestation:(PRESTATIONS[0]||{}).key||'',montant:0,source:'',commercialId:com,commercialId2:null,notes:''};
+    const pos=coordsAdresse('nr');if(pos)Object.assign(l,pos);
+    LEADS.push(l);logAct('Nouveau prospect créé (agenda)',l.nom);
+  }
+  const rdv={id:SEQ.rdv++,leadId:l?l.id:null,type,date,heure,duree,commercialId:com||(l&&l.commercialId)||session.id,compteRendu:val('nr-note').trim(),fait:false};
+  if(type==='Autre'){rdv.titre=val('nr-titre').trim();if(!l)rdv.lieu=val('nr-lieu').trim();}
+  RDVS.push(rdv);
+  if(l&&type==='R1'&&['nouveau','contact'].includes(l.stage))l.stage='r1_plan';
+  if(l&&type==='R2'&&l.stage==='r1_fait')l.stage='r2_plan';
+  logAct(`${type==='Autre'?rdv.titre:type} planifié le ${fmtDate(date)} à ${heure}`,l?l.nom:'');
+  saveStore();closeModal();toast(`${type==='Autre'?'Rendez-vous':type} enregistré.`,'📅');
+  if(AG.vue&&AG.vue!=='liste'&&!agJours().includes(date))AG.ref=agJour(date);   /* on montre le RDV s'il est hors de la période affichée */
+  if(currentView()==='agenda')renderAgenda();
+  if(l&&type!=='Autre'&&telSmsPf(l.tel)&&debutRdv(rdv)>new Date())openRdvPlanifie(rdv.id);
 }
 /* Toucher un RDV dans l'agenda */
 function agOuvrirRdv(id){
   const r=RDVS.find(x=>x.id===id),l=r&&LEADS.find(x=>x.id===r.leadId);if(!r)return;
   const d=debutRdv(r),f=new Date(+d+(r.duree||60)*6e4),tel=l&&String(l.tel||'').replace(/[^+\d]/g,''),com=teamMember(r.commercialId);
   const gps=l&&(l.lat?`https://waze.com/ul?ll=${l.lat},${l.lng}&navigate=yes`:adrLead(l)?`https://waze.com/ul?q=${encodeURIComponent(adrLead(l))}&navigate=yes`:'');
-  openModal(`${r.type} · ${hTxt(d)} – ${hTxt(f)}`,d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}),
-    `${l?`<div class="t-main" style="font-size:15px">${esc(l.nom)}</div><div class="t-sub" style="margin:2px 0 10px">${esc(adrLead(l)||l.ville||'')}</div>`:'<p class="muted">Prospect supprimé.</p>'}
+  openModal(`${r.type==='Autre'?esc(r.titre||'Rendez-vous'):r.type} · ${hTxt(d)} – ${hTxt(f)}`,d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'}),
+    `${l?`<div class="t-main" style="font-size:15px">${esc(l.nom)}</div><div class="t-sub" style="margin:2px 0 10px">${esc(adrLead(l)||l.ville||'')}</div>`:r.type==='Autre'?(r.lieu?`<p class="t-sub">📍 ${esc(r.lieu)}</p>`:''):'<p class="muted">Prospect supprimé.</p>'}
      ${com&&session.role==='direction'?`<p class="t-sub">Commercial : ${esc(com.name)}</p>`:''}
      ${r.compteRendu?`<p style="font-size:13px;white-space:pre-wrap;color:var(--ardoise);margin-top:6px">${esc(r.compteRendu)}</p>`:''}
      ${r.fait?'<p><span class="chip chip-vert">✓ Fait</span></p>':''}
@@ -4046,7 +4136,7 @@ function agOuvrirRdv(id){
        ${gps?`<a class="btn btn-outline btn-sm" href="${esc(gps)}" target="_blank" rel="noopener">🚗 Waze</a>`:''}
        ${l?`<button class="btn btn-outline btn-sm" onclick="openLeadDetail(${l.id})">Fiche prospect</button>`:''}
      </div>`,
-    `<button class="btn btn-danger btn-sm" onclick="supprimerRdv(${r.id})">Supprimer</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="closeModal()">Fermer</button>${l?`<button class="btn btn-primary" onclick="openRdvEdit(${r.id})">Modifier</button>`:''}`);
+    `<button class="btn btn-danger btn-sm" onclick="supprimerRdv(${r.id})">Supprimer</button><span style="flex:1"></span><button class="btn btn-ghost" onclick="closeModal()">Fermer</button>${l||r.type==='Autre'?`<button class="btn btn-primary" onclick="openRdvEdit(${r.id})">Modifier</button>`:''}`);
 }
 function renderAgendaListe(box){
   const list=agRdvs().sort((a,b)=>(a.date+a.heure).localeCompare(b.date+b.heure));
@@ -4065,11 +4155,11 @@ function agendaTable(list){
     ${list.map(r=>{
       const l=LEADS.find(x=>x.id===r.leadId);const com=teamMember(r.commercialId);
       return `<tr>
-        <td><span class="chip ${r.type==='R1'?'chip-bleu':'chip-ambre'}">${r.type}</span></td>
+        <td><span class="chip ${r.type==='R1'?'chip-bleu':r.type==='Autre'?'chip-gris':'chip-ambre'}">${r.type==='Autre'?'RDV':r.type}</span></td>
         <td class="nowrap">${fmtDate(r.date)}${r.heure?' · '+r.heure:''}</td>
-        <td>${l?`<span class="t-main" style="cursor:pointer" onclick="openLeadDetail(${l.id})">${esc(l.nom)}</span><div class="t-sub">${esc(l.ville)}</div>`:'<span class="muted">—</span>'}</td>
+        <td>${r.type==='Autre'&&!l?`<span class="t-main" style="cursor:pointer" onclick="agOuvrirRdv(${r.id})">${esc(r.titre||'Rendez-vous')}</span><div class="t-sub">${esc(r.lieu||'')}</div>`:l?`<span class="t-main" style="cursor:pointer" onclick="openLeadDetail(${l.id})">${esc(l.nom)}</span><div class="t-sub">${esc(l.ville)}</div>`:'<span class="muted">—</span>'}</td>
         ${showCom?`<td class="nowrap">${com?esc(com.name.split(' ')[0]):'—'}</td>`:''}
-        <td class="right nowrap">${l?`<button class="btn btn-outline btn-sm" onclick="openRdvEdit(${r.id})">Modifier</button> <button class="btn btn-outline btn-sm" onclick="calendrierRdv(${r.id})">Calendrier</button>`:''}</td>
+        <td class="right nowrap">${l||r.type==='Autre'?`<button class="btn btn-outline btn-sm" onclick="openRdvEdit(${r.id})">Modifier</button> <button class="btn btn-outline btn-sm" onclick="calendrierRdv(${r.id})">Calendrier</button>`:''}</td>
       </tr>`;
     }).join('')}</tbody></table></div>`;
 }
@@ -5658,7 +5748,7 @@ window.STP={
     if(!session)return[];
     return RDVS.filter(r=>r.date===jour&&!r.porte&&r.commercialId===session.id).map(r=>{
       const l=LEADS.find(x=>x.id===r.leadId)||{};
-      return{type:r.type,date:r.date,heure:r.heure,leadId:r.leadId,porteId:l.porteId||null,nom:l.nom||'',tel:l.tel||'',
+      return{type:r.type,date:r.date,heure:r.heure,leadId:r.leadId,porteId:l.porteId||null,nom:r.type==='Autre'?[r.titre,l.nom].filter(Boolean).join(' – '):l.nom||'',tel:l.tel||'',
         adresse:[l.adresse,l.cp,l.ville].filter(Boolean).join(' '),lat:l.lat||null,lng:l.lng||null};
     });
   },
@@ -5901,7 +5991,12 @@ function agendaPourAbonnement(){
   const depuis=Date.now()-60*864e5,out=[];
   for(const r of RDVS){
     if(r.annule)continue;
-    const l=LEADS.find(x=>x.id===r.leadId);if(!l)continue;
+    const l=LEADS.find(x=>x.id===r.leadId);
+    if(!l&&r.type==='Autre'&&r.date){      /* RDV libre (réunion, salon…) */
+      const debut=debutRdv(r),fin=new Date(+debut+(r.duree||60)*6e4);if(isNaN(debut)||+fin<depuis)continue;
+      out.push({uid:`pf-rdv-${r.id}`,pour:r.commercialId,debut:debut.toISOString(),fin:fin.toISOString(),titre:r.titre||'Rendez-vous',lieu:r.lieu||'',notes:r.compteRendu||'',fait:!!r.fait});continue;
+    }
+    if(!l)continue;
     const ev=evenementRdv(r,l);if(!(ev.debut instanceof Date)||isNaN(ev.debut)||+ev.fin<depuis)continue;
     if(stage(l.stage).lost&&+ev.debut>Date.now()&&!r.fait)continue;      /* prospect perdu : RDV à venir retiré */
     out.push({uid:ev.uid,pour:r.commercialId||l.commercialId,debut:ev.debut.toISOString(),fin:ev.fin.toISOString(),titre:ev.titre,lieu:ev.lieu||'',notes:ev.notes||'',fait:!!r.fait});
@@ -5966,7 +6061,7 @@ const NOM_RACCOURCI='Ajouter R1';
 const pad2=n=>String(n).padStart(2,'0');
 function evenementRdv(r,l){
   const debut=debutRdv(r);
-  return{uid:`pf-rdv-${r.id}`,titre:`${r.type} – ${l.nom}${l.ville?' – '+l.ville:''}`,debut,fin:new Date(+debut+(r.duree||60)*60000),lieu:adrLead(l),
+  return{uid:`pf-rdv-${r.id}`,titre:`${r.type==='Autre'?r.titre||'Rendez-vous':r.type} – ${l.nom}${l.ville?' – '+l.ville:''}`,debut,fin:new Date(+debut+(r.duree||60)*60000),lieu:adrLead(l),
     notes:[l.tel&&`Tél. : ${l.tel}`,l.besoinsCarte&&`Besoins : ${l.besoinsCarte}`,l.prestation&&`Prestation : ${prest(l.prestation).label}`,r.compteRendu&&`Précisions : ${r.compteRendu}`,l.lat&&`Plans : https://maps.apple.com/?daddr=${(+l.lat).toFixed(6)},${(+l.lng).toFixed(6)}`].filter(Boolean).join('\n')};
 }
 const icsEchap=s=>String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
