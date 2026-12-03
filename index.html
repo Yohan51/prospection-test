@@ -4030,10 +4030,12 @@ function agNouveauRdv(iso,heure,leadId){
       <div class="field"><label>Heure</label><input id="nr-heure" type="time" value="${esc(heure)}" step="300"></div>
       <div class="field"><label>Durée</label><select id="nr-duree">${DUREES_RDV.map(m=>`<option value="${m}" ${m===60?'selected':''}>${dureeTxt_(m)}</option>`).join('')}</select></div>
     </div>
-    <div class="field"><label>Type</label><div class="seg" id="nr-type" style="display:flex">${[['R1','R1'],['R2','R2'],['Autre','Autre']].map(([k,t])=>`<button type="button" data-t="${k}" class="${k==='R1'?'on':''}" onclick="nrType('${k}')">${t}</button>`).join('')}</div></div>
-    <div class="field" id="nr-titre-f" style="display:none"><label>Objet *</label><input id="nr-titre" placeholder="Réunion d’équipe, salon de l’habitat, visite chantier…"></div>
+    <div class="field"><label>Type</label><div class="seg" id="nr-type" style="display:flex">${[['R1','R1'],['R2','R2'],['Autre','Autre (sans prospect)']].map(([k,t])=>`<button type="button" data-t="${k}" class="${k==='R1'?'on':''}" onclick="nrType('${k}')">${t}</button>`).join('')}</div></div>
+    <div class="field" id="nr-titre-f" style="display:none"><label>Intitulé *</label><input id="nr-titre" placeholder="Formation, réunion, salon…">
+      <div class="flex gap" style="flex-wrap:wrap;margin-top:6px">${['Formation','Réunion d’équipe','Salon','Visite de chantier','Rendez-vous fournisseur'].map(t=>`<button type="button" class="btn btn-ghost btn-sm" style="border:1px solid #DDE3EA" onclick="document.getElementById('nr-titre').value='${t.replace(/’/g,'\u2019')}'">${t}</button>`).join('')}</div></div>
     <div class="field"><label id="nr-pl">Prospect *</label>
       <div id="nr-choisi"></div>
+      <button type="button" id="nr-ratt" class="btn btn-outline btn-sm" style="display:none" onclick="window._nr.ouvrir=true;nrType('Autre')">+ Rattacher à un prospect</button>
       <div id="nr-cherche"><input id="nr-q" placeholder="Rechercher un prospect (nom, ville)…" autocomplete="off" oninput="nrFiltrer()">
         <div id="nr-res" class="ag-res" style="max-height:210px"></div>
         <button type="button" class="btn btn-outline btn-sm" style="margin-top:8px" onclick="nrNouveau(true)">+ Nouveau prospect</button></div>
@@ -4064,7 +4066,9 @@ function nrType(t){
   document.querySelectorAll('#nr-type button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
   const autre=t==='Autre',vu=(id,on)=>{const e=document.getElementById(id);if(e)e.style.display=on?'':'none';};
   vu('nr-titre-f',autre);vu('nr-lieu-f',autre&&!window._nr.leadId&&!window._nr.nouveau);
-  document.getElementById('nr-pl').textContent=autre?'Rattacher à un prospect (facultatif)':'Prospect *';
+  const n=window._nr,libre=autre&&!n.leadId&&!n.nouveau&&!n.ouvrir;
+  vu('nr-ratt',libre);vu('nr-cherche',!libre&&!n.leadId&&!n.nouveau);
+  document.getElementById('nr-pl').textContent=autre?'Prospect (facultatif)':'Prospect *';
   if(autre){const d=document.getElementById('nr-duree');if(d&&d.value==='60'&&!window._nr.dureeTouchee)d.value='60';}
 }
 function nrFiltrer(){
