@@ -12,12 +12,12 @@ Accès : chaque personne a son code personnel (en-tête X-Code), enregistré hac
 (outil : comptes.py). Le serveur n'écoute que sur la machine elle-même : Tailscale le publie en https
 pour les seuls appareils du réseau privé.
 """
-import hashlib, hmac, json, os, re, tarfile, tempfile, threading, time, urllib.request
+import hashlib, hmac, json, os, re, tarfile, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.6.0'
+VERSION = '1.7.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -247,16 +247,22 @@ def ics_date(iso):
     return d.astimezone(timezone.utc).strftime('%Y%m%dT%H%M%SZ') if d else None
 
 
-def agenda_ics(c, equipe):
+def rdv_agenda():
+    """RDV publiés par l'appareil qui a envoyé l'état le plus récent."""
     dossier = os.path.join(DATA, 'pf', 'etats')
-    fichiers = [os.path.join(dossier, f) for f in os.listdir(dossier) if f.endswith('.json')]
-    evs = []
-    if fichiers:
-        try:
-            with open(max(fichiers, key=os.path.getmtime), encoding='utf-8') as f:
-                evs = json.load(f).get('agendaRdv') or []
-        except (OSError, ValueError):
-            evs = []
+    try:
+        fichiers = [os.path.join(dossier, f) for f in os.listdir(dossier) if f.endswith('.json')]
+        if not fichiers:
+            return []
+        with open(max(fichiers, key=os.path.getmtime), encoding='utf-8') as f:
+            evs = json.load(f).get('agendaRdv') or []
+        return [e for e in evs if isinstance(e, dict)]
+    except (OSError, ValueError):
+        return []
+
+
+def agenda_ics(c, equipe):
+    evs = rdv_agenda()
     noms = {x['id']: x.get('nom', x['id']) for x in comptes()}
     maint = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     lignes = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sublime Toit//Plateforme//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
@@ -500,6 +506,174 @@ def mes_agendas(c):
              'erreur': _etat_perso.get(a['id'], {}).get('erreur', '')} for a in lire_perso().get(c['id'], [])]
 
 
+# ── Envoi des RDV vers Google Agenda ─────────────────────
+# Une fois l'accès Google configuré (identifiant OAuth du projet Google Cloud, saisi par la direction), chaque personne
+# autorise l'appli : le Pi crée dans son compte un agenda « Sublime Toit » et y recopie ses RDV (créés, déplacés, supprimés).
+# Autorisation limitée aux agendas créés par l'appli (scope calendar.app.created) : rien d'autre n'est lu ni modifié.
+GOOGLE = os.path.join(DATA, 'google.json')
+G_API = os.environ.get('SUBLIME_GOOGLE_API', '').rstrip('/')       # essais automatiques seulement
+G_AUTH = 'https://accounts.google.com/o/oauth2/v2/auth'
+G_TOKEN = (G_API or 'https://oauth2.googleapis.com') + '/token'
+G_REVOKE = (G_API or 'https://oauth2.googleapis.com') + '/revoke'
+G_CAL = (G_API or 'https://www.googleapis.com') + '/calendar/v3'
+G_SCOPE = 'https://www.googleapis.com/auth/calendar.app.created'
+_verrou_g = threading.RLock()
+_reveil_g = threading.Event()
+_jetons_g = {}                           # compte → (jeton d'accès, expiration)
+
+
+def lire_g():
+    try:
+        with open(GOOGLE, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def ecrire_g(d):
+    ecrire(GOOGLE, json.dumps(d, ensure_ascii=False, indent=1).encode('utf-8'))
+    os.chmod(GOOGLE, 0o600)
+
+
+def etat_g(state):
+    """state OAuth signé : compte + expiration (15 min)."""
+    return hmac.new(secret(), ('google|' + state).encode(), hashlib.sha256).hexdigest()[:24]
+
+
+def g_requete(methode, url, corps=None, jeton=None, form=False):
+    data, entetes = None, {'User-Agent': 'SublimeToit/' + VERSION}
+    if corps is not None:
+        if form:
+            data = urllib.parse.urlencode(corps).encode()
+            entetes['Content-Type'] = 'application/x-www-form-urlencoded'
+        else:
+            data = json.dumps(corps).encode()
+            entetes['Content-Type'] = 'application/json'
+    if jeton:
+        entetes['Authorization'] = 'Bearer ' + jeton
+    req = urllib.request.Request(url, data=data, headers=entetes, method=methode)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            b = r.read()
+            return r.status, (json.loads(b) if b else {})
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b'{}')
+        except ValueError:
+            return e.code, {}
+
+
+def g_jeton(ident, cfg, compte):
+    j = _jetons_g.get(ident)
+    if j and j[1] > time.time() + 60:
+        return j[0]
+    code, r = g_requete('POST', G_TOKEN, {'client_id': cfg['clientId'], 'client_secret': cfg['secret'],
+                                          'refresh_token': compte['refresh'], 'grant_type': 'refresh_token'}, form=True)
+    if code != 200 or 'access_token' not in r:
+        raise RuntimeError('autorisation Google refusée ou expirée : reconnectez Google Agenda' if r.get('error') == 'invalid_grant'
+                           else 'Google répond %s (%s)' % (code, r.get('error_description') or r.get('error') or ''))
+    _jetons_g[ident] = (r['access_token'], time.time() + int(r.get('expires_in', 3600)))
+    return r['access_token']
+
+
+def g_corps(e):
+    jour = str(e.get('journee') or '')
+    corps = {'summary': e.get('titre') or 'Rendez-vous', 'location': e.get('lieu') or '', 'description': e.get('notes') or '',
+             'status': 'confirmed', 'reminders': {'useDefault': False, 'overrides': []}}
+    if re.match(r'^\d{4}-\d{2}-\d{2}$', jour):
+        fin = (datetime.strptime(jour, '%Y-%m-%d') + timedelta(days=1)).strftime('%Y-%m-%d')
+        corps.update(start={'date': jour}, end={'date': fin}, transparency='transparent')
+    else:
+        corps.update(start={'dateTime': e['debut'], 'timeZone': 'Europe/Paris'}, end={'dateTime': e['fin'], 'timeZone': 'Europe/Paris'},
+                     transparency='opaque')
+        if not e.get('fait'):
+            corps['reminders']['overrides'] = [{'method': 'popup', 'minutes': 60}]
+    return corps
+
+
+def g_id(uid):
+    return 'st' + hashlib.sha1(uid.encode()).hexdigest()[:30]     # caractères admis par Google (0-9 a-v)
+
+
+def synchro_google(ident):
+    """Recopie les RDV de la personne dans son agenda Google « Sublime Toit ». → nombre de changements."""
+    with _verrou_g:
+        d = lire_g()
+        cfg, compte = d.get('config') or {}, (d.get('comptes') or {}).get(ident)
+        if not cfg.get('clientId') or not compte or not compte.get('refresh'):
+            return 0
+        try:
+            jeton = g_jeton(ident, cfg, compte)
+            cal = compte.get('agenda')
+            if cal:
+                code, _ = g_requete('GET', '%s/calendars/%s' % (G_CAL, urllib.parse.quote(cal, safe='')), jeton=jeton)
+                if code == 404:                 # agenda supprimé dans Google : on le recrée
+                    cal, compte['faits'] = None, {}
+            if not cal:
+                code, r = g_requete('POST', G_CAL + '/calendars', {'summary': 'Sublime Toit', 'timeZone': 'Europe/Paris',
+                                                                      'description': 'Rendez-vous de la plateforme Sublime Toit (mis à jour automatiquement).'}, jeton=jeton)
+                if code != 200 or not r.get('id'):
+                    raise RuntimeError('création de l’agenda Google impossible (%s)' % code)
+                cal, compte['agenda'], compte['faits'] = r['id'], r['id'], {}
+            base = '%s/calendars/%s/events' % (G_CAL, urllib.parse.quote(cal, safe=''))
+            voulus = {}
+            for e in rdv_agenda():
+                if e.get('pour') == ident and ID_OK.match(str(e.get('uid', ''))) and (e.get('journee') or (e.get('debut') and e.get('fin'))):
+                    voulus[e['uid']] = g_corps(e)
+            faits, n = compte.setdefault('faits', {}), 0
+            for uid, corps in voulus.items():
+                h = hashlib.sha1(json.dumps(corps, sort_keys=True).encode()).hexdigest()[:16]
+                if faits.get(uid) == h:
+                    continue
+                gid = g_id(uid)
+                code, _ = g_requete('PUT', '%s/%s' % (base, gid), corps, jeton=jeton)
+                if code == 404:
+                    code, _ = g_requete('POST', base, dict(corps, id=gid), jeton=jeton)
+                if code not in (200, 201):
+                    raise RuntimeError('Google refuse un rendez-vous (%s)' % code)
+                faits[uid] = h
+                n += 1
+            for uid in [u for u in faits if u not in voulus]:
+                code, _ = g_requete('DELETE', '%s/%s' % (base, g_id(uid)), jeton=jeton)
+                if code not in (200, 204, 404, 410):
+                    raise RuntimeError('Google refuse une suppression (%s)' % code)
+                del faits[uid]
+                n += 1
+            compte.update(erreur='', synchro=time.time(), n=len(faits))
+        except Exception as e:
+            compte['erreur'] = str(e)[:200]
+            n = 0
+        d = lire_g()                              # relu : une déconnexion a pu arriver entre-temps
+        if ident in (d.get('comptes') or {}):
+            d['comptes'][ident] = compte
+            ecrire_g(d)
+        return n
+
+
+def boucle_google():
+    while True:
+        _reveil_g.wait(300)                      # toutes les 5 min, ou peu après un envoi d'état
+        if _reveil_g.is_set():
+            _reveil_g.clear()
+            time.sleep(15)                       # on laisse les envois groupés se terminer
+        for ident in list((lire_g().get('comptes') or {}).keys()):
+            try:
+                synchro_google(ident)
+            except Exception:
+                pass
+
+
+def esc_html(x):
+    return str(x).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+
+def page_simple(titre, texte, ok=True):
+    return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>%s</title><body style="font-family:system-ui,sans-serif;max-width:480px;margin:60px auto;padding:0 20px;color:#1F2A37">'
+            '<div style="font-size:44px">%s</div><h2 style="color:#0C508C">%s</h2><p style="line-height:1.5">%s</p></body>'
+            % (titre, '✅' if ok else '⚠️', titre, texte)).encode('utf-8')
+
+
 class Gestion(BaseHTTPRequestHandler):
     server_version = 'SublimeSynchro/' + VERSION
     protocol_version = 'HTTP/1.1'
@@ -580,9 +754,28 @@ class Gestion(BaseHTTPRequestHandler):
             self.qui = ident + ' (agenda)'
             equipe = params.get('equipe') == '1' and c.get('role') == 'direction'
             return self.repondre(200, agenda_ics(c, equipe), 'text/calendar; charset=utf-8')
+        if parts == ['pf', 'google', 'retour']:
+            return self.retour_google(params)
         c = self.compte()
         if not c:
             return
+        if parts == ['pf', 'google']:
+            d = lire_g()
+            cfg, compte = d.get('config') or {}, (d.get('comptes') or {}).get(c['id']) or {}
+            return self.repondre(200, {'configure': bool(cfg.get('clientId')), 'retour': cfg.get('retour', ''),
+                                       'clientId': cfg.get('clientId', '') if c.get('role') == 'direction' else '',
+                                       'connecte': bool(compte.get('refresh')), 'depuis': compte.get('depuis', 0),
+                                       'synchro': compte.get('synchro', 0), 'n': compte.get('n', 0), 'erreur': compte.get('erreur', ''),
+                                       'equipe': [k for k, v in (d.get('comptes') or {}).items() if v.get('refresh')] if c.get('role') == 'direction' else []})
+        if parts == ['pf', 'google', 'connecter']:
+            cfg = lire_g().get('config') or {}
+            if not cfg.get('clientId'):
+                return self.repondre(409, {'erreur': 'Google Agenda n’est pas encore configuré par la direction'})
+            st = '%s.%d' % (c['id'], int(time.time()) + 900)
+            q = urllib.parse.urlencode({'client_id': cfg['clientId'], 'redirect_uri': cfg['retour'], 'response_type': 'code',
+                                        'scope': G_SCOPE, 'access_type': 'offline', 'prompt': 'consent',
+                                        'state': st + '.' + etat_g(st)})
+            return self.repondre(200, {'url': G_AUTH + '?' + q})
         if parts == ['moi']:
             return self.repondre(200, {'id': c['id'], 'nom': c.get('nom', c['id']), 'role': c.get('role', 'commercial'),
                                        'email': c.get('email', ''), 'tel': c.get('tel', '')})
@@ -663,6 +856,35 @@ class Gestion(BaseHTTPRequestHandler):
             return self.repondre(404, {'erreur': 'Photo absente'})
         self.repondre(404, {'erreur': 'Inconnu'})
 
+    def retour_google(self, params):
+        q = {k: urllib.parse.unquote_plus(v) for k, v in params.items()}
+        html = 'text/html; charset=utf-8'
+        st, _, sig = q.get('state', '').rpartition('.')
+        ident, _, exp = st.partition('.')
+        if not st or not hmac.compare_digest(sig, etat_g(st)) or not exp.isdigit() or int(exp) < time.time():
+            return self.repondre(400, page_simple('Lien expiré', 'Recommencez depuis l’appli : Agenda → 📅 Agendas → Connecter Google Agenda.', False), html)
+        if q.get('error'):
+            return self.repondre(200, page_simple('Connexion annulée', 'Google Agenda n’a pas été connecté. Vous pouvez fermer cette page.', False), html)
+        d = lire_g()
+        cfg = d.get('config') or {}
+        code, r = g_requete('POST', G_TOKEN, {'client_id': cfg.get('clientId', ''), 'client_secret': cfg.get('secret', ''), 'code': q.get('code', ''),
+                                              'redirect_uri': cfg.get('retour', ''), 'grant_type': 'authorization_code'}, form=True)
+        if code != 200 or not r.get('refresh_token'):
+            return self.repondre(200, page_simple('Échec de la connexion', 'Google a refusé (%s). Réessayez depuis l’appli.' % esc_html(r.get('error_description') or r.get('error') or code), False), html)
+        with _verrou_g:
+            d = lire_g()
+            ancien = (d.get('comptes') or {}).get(ident) or {}
+            d.setdefault('comptes', {})[ident] = {'refresh': r['refresh_token'], 'depuis': time.time(), 'agenda': ancien.get('agenda'), 'faits': ancien.get('faits', {})}
+            ecrire_g(d)
+            _jetons_g[ident] = (r.get('access_token', ''), time.time() + int(r.get('expires_in', 3600)))
+        self.qui = ident + ' (Google)'
+        n = synchro_google(ident)
+        err = ((lire_g().get('comptes') or {}).get(ident) or {}).get('erreur')
+        if err:
+            return self.repondre(200, page_simple('Connecté, mais…', esc_html(err), False), html)
+        return self.repondre(200, page_simple('Google Agenda connecté', 'Un agenda « Sublime Toit » a été créé dans votre Google Agenda, avec vos rendez-vous (%d). '
+                                                                         'Il se met à jour tout seul. Vous pouvez fermer cette page et revenir à l’appli.' % n), html)
+
     def do_POST(self):
         self.do_PUT()
 
@@ -677,6 +899,42 @@ class Gestion(BaseHTTPRequestHandler):
                 self.rfile.read(n)
             noter_envoye(parts[3], c['id'])
             return self.repondre(200, {'ok': True})
+        if parts[:2] == ['pf', 'google']:
+            corps = b''
+            n = int(self.headers.get('Content-Length') or 0)
+            if n:
+                corps = self.lire_corps(20000)
+                if corps is None:
+                    return
+            if parts == ['pf', 'google', 'config']:
+                if c.get('role') != 'direction' and not c.get('admin'):
+                    return self.repondre(403, {'erreur': 'Réservé à la direction'})
+                try:
+                    x = json.loads(corps or b'{}')
+                    cid, sec, ret = str(x.get('clientId', '')).strip(), str(x.get('secret', '')).strip(), str(x.get('retour', '')).strip()
+                    assert re.match(r'^[\w.-]+\.apps\.googleusercontent\.com$', cid) and 10 <= len(sec) <= 200
+                    assert re.match(r'^https://[^\s/]+\.[^\s/]+/pf/google/retour$', ret) or (G_API and ret.startswith('http://127.0.0.1:'))
+                except (ValueError, AssertionError, AttributeError):
+                    return self.repondre(400, {'erreur': 'Identifiant client, code secret ou adresse de retour invalide'})
+                with _verrou_g:
+                    d = lire_g()
+                    d['config'] = {'clientId': cid, 'secret': sec, 'retour': ret}
+                    ecrire_g(d)
+                return self.repondre(200, {'ok': True})
+            if parts == ['pf', 'google', 'deconnecter']:
+                with _verrou_g:
+                    d = lire_g()
+                    compte = (d.get('comptes') or {}).pop(c['id'], None)
+                    ecrire_g(d)
+                    _jetons_g.pop(c['id'], None)
+                if compte and compte.get('refresh'):
+                    g_requete('POST', G_REVOKE, {'token': compte['refresh']}, form=True)
+                return self.repondre(200, {'ok': True})
+            if parts == ['pf', 'google', 'synchroniser']:
+                n = synchro_google(c['id'])
+                compte = (lire_g().get('comptes') or {}).get(c['id']) or {}
+                return self.repondre(200 if not compte.get('erreur') else 502, {'ok': not compte.get('erreur'), 'n': n, 'erreur': compte.get('erreur', '')})
+            return self.repondre(404, {'erreur': 'Inconnu'})
         if parts == ['pf', 'agendas-perso']:
             corps = self.lire_corps(200000)
             if corps is None:
@@ -724,6 +982,8 @@ class Gestion(BaseHTTPRequestHandler):
             except (ValueError, AssertionError, AttributeError):
                 return self.repondre(400, {'erreur': 'Données illisibles'})
             ecrire(os.path.join(base, 'etats', parts[2] + '.json'), corps)
+            if esp == 'pf':
+                _reveil_g.set()                  # Google Agenda : recopie peu après
             return self.repondre(200, {'ok': True})
         if parts[1] == 'photo':
             corps = self.lire_corps(MAX_PHOTO)
@@ -761,4 +1021,5 @@ class Gestion(BaseHTTPRequestHandler):
 
 if __name__ == '__main__':
     print('Sublime Toit – synchro %s sur %s:%d, %d compte(s), données dans %s' % (VERSION, HOTE, PORT, len(comptes()), DATA), flush=True)
+    threading.Thread(target=boucle_google, daemon=True).start()
     ThreadingHTTPServer((HOTE, PORT), Gestion).serve_forever()

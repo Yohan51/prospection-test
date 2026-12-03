@@ -3839,7 +3839,7 @@ VIEWS.agenda=function(){
       <div class="ag-nav">
         ${session.role==='direction'?`<select class="ag-sel" onchange="AG.com=this.value;renderAgenda()"><option value="tous">Toute l’équipe</option>${vendeurs().map(c=>`<option value="${c.id}" ${AG.com===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}
         <button class="btn btn-primary btn-sm" onclick="agPlusRdv()">+ RDV</button>
-        <button class="btn btn-outline btn-sm" onclick="openAgendasPerso()" title="Afficher vos agendas personnels (iCloud, Google…)">📅 Agendas perso</button>
+        <button class="btn btn-outline btn-sm" onclick="openAgendasPerso()" title="Afficher vos agendas personnels (iCloud, Google…)">📅 Agendas</button>
         <div class="seg">${vues.map(([k,t])=>`<button class="${AG.vue===k?'on':''}" onclick="agVue('${k}')">${t}</button>`).join('')}</div>
       </div>
     </div>
@@ -3958,6 +3958,7 @@ async function openAgendasPerso(){
   let j;try{j=await (await appelServeur('/pf/agendas-perso')).json();}
   catch(e){openModal('Agendas perso','',`<p style="font-size:13px">⚠️ ${esc(e.message)}</p>`,`<button class="btn btn-primary" onclick="closeModal()">OK</button>`);return;}
   window._agPerso=(j.agendas||[]).map(a=>Object.assign({},a));
+  try{window._g=await (await appelServeur('/pf/google')).json();}catch(e){window._g={absent:true,erreurMsg:e.message};}
   afficherAgendasPerso(j.repetitions===false);
 }
 function afficherAgendasPerso(sansRep){
@@ -3968,7 +3969,10 @@ function afficherAgendasPerso(sansRep){
       <div class="t-sub">${aut} voi${session.role==='direction'?'t':'ent'} : <select onchange="window._agPerso[${i}].voir=this.value;enregistrerAgendasPerso()" style="font:inherit;font-size:12px;border:1px solid #DDE3EA;border-radius:6px;padding:1px 4px">
         <option value="occupe" ${a.voir!=='details'?'selected':''}>« Occupé » seulement</option><option value="details" ${a.voir==='details'?'selected':''}>le titre des événements</option></select></div></div>
     <button class="ic-btn" title="Retirer cet agenda" onclick="window._agPerso.splice(${i},1);enregistrerAgendasPerso()">${icon('trash',15)}</button></div>`;
-  openModal('Agendas perso','Vos autres agendas, affichés en gris dans l’onglet Agenda',`
+  openModal('Agendas','Google Agenda et agendas perso',`
+    ${blocGoogle()}
+    <div class="sec-lbl" style="margin-top:18px">Agendas perso affichés dans l’appli</div>
+    <p class="muted" style="font-size:12px;margin:-2px 0 8px">Vos autres agendas, en gris dans l’onglet Agenda.</p>
     ${L.length?L.map(ligne).join(''):'<p class="muted" style="font-size:13px">Aucun agenda perso pour l’instant.</p>'}
     ${sansRep?'<p class="muted" style="font-size:12px;margin-top:8px">ℹ️ Le serveur ne sait pas encore lire les événements répétés (relancez l’installation sur le Pi).</p>':''}
     <div class="sec-lbl" style="margin-top:16px">Ajouter un agenda</div>
@@ -3982,6 +3986,69 @@ function afficherAgendasPerso(sansRep){
       <p style="margin-top:6px"><b>Outlook</b> : Paramètres → Calendrier → <i>Calendriers partagés</i> → <i>Publier un calendrier</i> → lien ICS.</p>
       <p style="margin-top:6px">Ce lien est secret : il reste sur le serveur du bureau, il n’est envoyé à aucun téléphone.</p></details>`,
     `<button class="btn btn-ghost" onclick="closeModal();PERSO.cle='';renderAgenda()">Fermer</button>`);
+}
+/* ─────────── Google Agenda : les RDV de l'appli recopiés dans un agenda « Sublime Toit » du compte Google ───────────
+   Le Pi s'en charge (création, déplacement, suppression) toutes les 5 min et juste après chaque saisie. */
+function blocGoogle(){
+  const g=window._g||{},dir=session.role==='direction';
+  if(g.absent)return `<div class="sec-lbl">Google Agenda</div><p class="muted" style="font-size:12px">${esc(g.erreurMsg||'Indisponible')}</p>`;
+  const quand=t=>t?new Date(t*1000).toLocaleString('fr-FR',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  let h=`<div class="sec-lbl">Envoyer mes RDV dans Google Agenda</div>`;
+  if(!g.configure){
+    h+=dir?`<p style="font-size:13px;margin-bottom:8px">À configurer une seule fois pour toute l’équipe (voir le guide que Claude vous a donné).</p>${formGoogleConfig(g)}`
+      :`<p class="muted" style="font-size:12.5px">Pas encore disponible : la direction doit d’abord activer l’accès Google.</p>`;
+    return h;
+  }
+  if(g.connecte){
+    h+=`<div class="ag-li" style="align-items:flex-start;border:0"><div><div class="t-main">✓ Connecté</div>
+        <div class="t-sub">${g.erreur?`<span style="color:var(--rouge)">⚠️ ${esc(g.erreur)}</span>`:`Agenda « Sublime Toit » · ${g.n||0} RDV${g.synchro?' · à jour le '+quand(g.synchro):''}`}</div></div>
+      <div class="flex gap"><button class="btn btn-outline btn-sm" onclick="synchroGoogle()">Mettre à jour</button><button class="btn btn-ghost btn-sm" onclick="deconnecterGoogle()">Déconnecter</button></div></div>`;
+  }else{
+    h+=`<p style="font-size:13px;margin-bottom:8px">Vos RDV (R1, R2, formations…) seront recopiés dans un agenda « Sublime Toit » de votre compte Google, visible sur le téléphone et l’ordinateur. L’appli ne voit ni ne modifie rien d’autre dans votre Google Agenda.</p>
+      <button class="btn btn-primary btn-sm" onclick="connecterGoogle()">Connecter mon Google Agenda</button>`;
+  }
+  if(dir)h+=`<details style="margin-top:10px;font-size:12.5px"><summary style="cursor:pointer;color:var(--gris)">Réglage Google de l’équipe</summary>${formGoogleConfig(g)}</details>`;
+  return h;
+}
+function formGoogleConfig(g){
+  const retour=SYNC.url.replace(/\/+$/,'')+'/pf/google/retour';
+  return `<div style="background:var(--bleu-pale);border-radius:var(--r-s);padding:10px 12px;margin-top:6px">
+    <div class="field"><label>Adresse de retour à déclarer chez Google</label><div class="cp-cell"><code style="font-size:12px;word-break:break-all">${esc(retour)}</code>${btnCopie(retour,'Copier l’adresse de retour')}</div></div>
+    <div class="field"><label>ID client</label><input id="g-id" value="${esc(g.clientId||'')}" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false"></div>
+    <div class="field"><label>Code secret du client</label><input id="g-sec" type="password" placeholder="${g.configure?'(inchangé si vide)':'GOCSPX-…'}" autocomplete="off"></div>
+    <button class="btn btn-primary btn-sm" onclick="enregistrerGoogleConfig()">Enregistrer</button></div>`;
+}
+async function enregistrerGoogleConfig(){
+  const g=window._g||{},sec=val('g-sec').trim();
+  if(!sec&&!g.configure){toast('Collez le code secret du client.','⚠️');return;}
+  if(!sec){toast('Collez à nouveau le code secret pour modifier ce réglage.','⚠️');return;}
+  try{
+    await appelServeur('/pf/google/config',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({clientId:val('g-id').trim(),secret:sec,retour:SYNC.url.replace(/\/+$/,'')+'/pf/google/retour'})});
+    toast('Accès Google enregistré.','✓');logAct('Accès Google Agenda configuré','');
+  }catch(e){toast('Échec : '+e.message,'⚠️');return;}
+  openAgendasPerso();
+}
+async function connecterGoogle(){
+  try{
+    const j=await (await appelServeur('/pf/google/connecter')).json();
+    toast('Autorisez l’accès dans la page Google qui s’ouvre, puis revenez ici.','🔐');
+    const w=window.open(j.url,'_blank');if(!w)location.href=j.url;
+    /* Au retour dans l'appli, on rafraîchit l'état */
+    const maj=()=>{if(document.visibilityState==='visible'){document.removeEventListener('visibilitychange',maj);setTimeout(()=>{if(currentView()==='agenda')openAgendasPerso();},800);}};
+    document.addEventListener('visibilitychange',maj);
+  }catch(e){toast('Échec : '+e.message,'⚠️');}
+}
+async function synchroGoogle(){
+  toast('Mise à jour de Google Agenda…','⏳');
+  try{const j=await (await appelServeur('/pf/google/synchroniser',{method:'POST',delai:60000})).json();toast(j.n?`${j.n} changement(s) envoyé(s) à Google.`:'Google Agenda est à jour.','✓');}
+  catch(e){toast('Échec : '+e.message,'⚠️');}
+  openAgendasPerso();
+}
+function deconnecterGoogle(){
+  confirmModal('Déconnecter Google Agenda','Vos RDV ne seront plus envoyés dans Google Agenda. L’agenda « Sublime Toit » reste dans votre compte Google : supprimez-le dans Google Agenda si vous n’en voulez plus.',async()=>{
+    try{await appelServeur('/pf/google/deconnecter',{method:'POST'});toast('Google Agenda déconnecté.','✓');}catch(e){toast('Échec : '+e.message,'⚠️');}
+    openAgendasPerso();
+  },'Déconnecter',true);
 }
 function ajouterAgendaPerso(){
   const url=val('ap-url').trim();
