@@ -16,6 +16,8 @@ for f in serveur.py comptes.py sauvegarde.sh; do
 done
 chmod 755 $APP/sauvegarde.sh
 python3 -c "import ast,sys;ast.parse(open('$APP/serveur.py').read())"
+# Lecture des événements répétés dans les agendas perso (facultatif : le serveur marche sans)
+python3 -c "import dateutil" 2>/dev/null || { echo "▸ Installation de python3-dateutil"; apt-get install -y -qq python3-dateutil >/dev/null 2>&1 || echo "  (non installé : les événements répétés des agendas perso n'afficheront que leur 1re occurrence)"; }
 
 echo "▸ Utilisateur système et droits"
 id sublime >/dev/null 2>&1 || useradd --system --home $DATA --shell /usr/sbin/nologin sublime

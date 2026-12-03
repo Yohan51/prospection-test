@@ -198,7 +198,8 @@ a{color:inherit;text-decoration:none;}
 .ag-gl{font-size:9.5px;color:var(--gris);padding:6px 2px;text-align:right}
 .ag-rc{border-left:1px solid #EEF1F4;padding:3px;display:flex;flex-direction:column;gap:3px;min-width:0}
 .ag-rp{font:inherit;font-size:11px;text-align:left;border:0;border-radius:5px;padding:3px 5px;background:#FDF1DE;color:#8A5A12;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.ag-corps{max-height:calc(100vh - 250px);min-height:360px;overflow-y:auto;position:relative}
+.ag-corps{max-height:calc(100vh - 310px);min-height:320px;overflow-y:auto;position:relative;overscroll-behavior:contain}
+@media (min-width:701px){.ag-barre{position:sticky;top:60px;z-index:20;background:var(--nuage);padding:8px 0;margin-top:-8px}}
 .ag-hl{height:var(--h);position:relative}
 .ag-hl span{position:absolute;top:-7px;right:6px;font-size:10.5px;color:var(--gris)}
 .ag-hl:first-child span{display:none}
@@ -213,6 +214,9 @@ a{color:inherit;text-decoration:none;}
 .ag-h{font-size:10.5px;font-weight:700;color:var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ag-n{font-size:12px;font-weight:600;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .ag-v{font-size:10.5px;color:var(--gris);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ag-ev.perso{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 10%,#fff),color-mix(in srgb,var(--c) 10%,#fff) 5px,color-mix(in srgb,var(--c) 17%,#fff) 5px,color-mix(in srgb,var(--c) 17%,#fff) 10px);border-left-style:dashed;box-shadow:none}
+.ag-ev.perso .ag-h{color:color-mix(in srgb,var(--c) 80%,#000)}.ag-ev.perso .ag-n{font-weight:500;color:var(--ardoise)}
+.ag-rp-perso{background:color-mix(in srgb,var(--c) 14%,#fff);color:var(--ardoise)}
 .ag-maint{position:absolute;left:0;right:0;height:2px;background:var(--rouge);z-index:2;pointer-events:none}
 .ag-maint::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--rouge)}
 .ag-aide{font-size:11.5px;padding:8px 12px;margin:0;border-top:1px solid #EEF1F4}
@@ -1306,7 +1310,7 @@ async function appelServeur(chemin,opts={},cfg){
     if(r.status===401)throw Object.assign(new Error('code incorrect'),{code401:true});
     if(r.status===429)throw new Error('trop d’essais, patientez quelques minutes');
     if(r.status===503){let m='serveur pas encore prêt';try{m=(await r.json()).erreur||m;}catch(e){}throw new Error(m);}
-    if(!r.ok&&r.status!==304)throw new Error('le serveur répond '+r.status);
+    if(!r.ok&&r.status!==304){let m='le serveur répond '+r.status;try{const j=await r.clone().json();if(j&&j.erreur)m=r.status===404&&j.erreur==='Inconnu'?'fonction absente du serveur (mettez à jour le Pi)':j.erreur;}catch(e){}throw new Error(m);}
     return r;
   }catch(e){if(e.name==='AbortError')throw new Error('le serveur ne répond pas (réseau ou Tailscale coupé ?)');if(e instanceof TypeError)throw Object.assign(new Error('serveur injoignable (Tailscale activé sur ce téléphone ?)'),{horsLigne:true});throw e;}
   finally{clearTimeout(t);}
@@ -3831,6 +3835,7 @@ VIEWS.agenda=function(){
         <b id="ag-titre" class="ag-titre"></b></div>
       <div class="ag-nav">
         ${session.role==='direction'?`<select class="ag-sel" onchange="AG.com=this.value;renderAgenda()"><option value="tous">Toute l’équipe</option>${vendeurs().map(c=>`<option value="${c.id}" ${AG.com===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}
+        <button class="btn btn-outline btn-sm" onclick="openAgendasPerso()" title="Afficher vos agendas personnels (iCloud, Google…)">📅 Agendas perso</button>
         <div class="seg">${vues.map(([k,t])=>`<button class="${AG.vue===k?'on':''}" onclick="agVue('${k}')">${t}</button>`).join('')}</div>
       </div>
     </div>
@@ -3843,25 +3848,39 @@ function renderAgenda(){
   document.querySelectorAll('.ag-barre .seg button').forEach(b=>b.classList.toggle('on',b.getAttribute('onclick').includes(`'${AG.vue}'`)));
   if(AG.vue==='liste'){const t=document.getElementById('ag-titre');if(t)t.textContent='';return renderAgendaListe(box);}
   const jours=agJours(),auj=todayISO(),tous=agRdvs(),H=agMobile()?46:52;
+  chargerPerso(jours[0],jours[jours.length-1]);
+  const perso=persoVisibles().filter(x=>!x.journee),persoJour=persoVisibles().filter(x=>x.journee);
   const t=document.getElementById('ag-titre');if(t)t.textContent=agTitre(jours);
   let h0=AG_H0,h1=AG_H1;
   for(const r of tous.filter(r=>jours.includes(r.date))){const d=debutRdv(r),f=new Date(+d+(r.duree||60)*6e4);h0=Math.min(h0,d.getHours());h1=Math.max(h1,f.getHours()+(f.getMinutes()?1:0));}
+  for(const x of perso){const d=new Date(x.debut),f=new Date(x.fin);if(!jours.includes(agIso(d)))continue;h0=Math.min(h0,d.getHours());if(agIso(f)===agIso(d))h1=Math.max(h1,f.getHours()+(f.getMinutes()?1:0));}
   const heures=[];for(let h=h0;h<h1;h++)heures.push(h);
   /* Rappels « À rappeler le… » : en haut de la journée */
   const rappels=myLeads().filter(l=>session.role!=='direction'||AG.com==='tous'||l.commercialId===AG.com).map(l=>({l,c:rappelEnCours(l)})).filter(x=>x.c&&x.c.rappel);
   const cols=jours.map(iso=>{
     const liste=tous.filter(r=>r.date===iso).sort((a,b)=>debutRdv(a)-debutRdv(b));
-    /* RDV qui se chevauchent : côte à côte */
+    /* Événements perso de ce jour (coupés à minuit s'ils débordent) */
+    const j0=+agJour(iso),j1=j0+864e5;
+    const pj=perso.filter(x=>+new Date(x.debut)<j1&&+new Date(x.fin)>j0).map(x=>({perso:x,d:Math.max(j0,+new Date(x.debut)),f:Math.min(j1-6e4,+new Date(x.fin))}));
+    const items=[...liste.map(r=>({r,d:+debutRdv(r),f:+debutRdv(r)+(r.duree||60)*6e4})),...pj].sort((a,b)=>a.d-b.d||(a.perso?1:-1));
+    /* RDV et événements qui se chevauchent : côte à côte */
     const pos=[];let groupe=[],finG=0;
     const fermer=()=>{const n=Math.max(1,...groupe.map(g=>g.col+1));groupe.forEach(g=>g.n=n);groupe=[];};
-    for(const r of liste){
-      const d=+debutRdv(r),f=d+(r.duree||60)*6e4;
+    for(const it of items){
+      const {r}=it,d=it.d,f=it.f;
       if(groupe.length&&d>=finG){fermer();}
       const pris=new Set(groupe.filter(g=>g.f>d).map(g=>g.col));let col=0;while(pris.has(col))col++;
-      const g={r,d,f,col};groupe.push(g);pos.push(g);finG=Math.max(finG,f);
+      const g={r,perso:it.perso,d,f,col};groupe.push(g);pos.push(g);finG=Math.max(finG,f);
     }
     fermer();
-    const evts=pos.map(({r,d,f,col,n})=>{
+    const evts=pos.map(({r,perso:x,d,f,col,n})=>{
+      if(x){
+        const debut=new Date(d),top=((debut.getHours()-h0)+debut.getMinutes()/60)*H,haut=Math.max(20,(f-d)/36e5*H-2);
+        if(top+haut<0)return '';
+        const qui=session.role==='direction'&&x.pour!==session.id?teamMember(x.pour):null;
+        return `<button class="ag-ev perso" style="top:${Math.max(0,top)}px;height:${haut}px;left:calc(${col*100/n}% + 2px);width:calc(${100/n}% - 4px);--c:${qui?agCouleur(x.pour):'#7A8794'}" onclick="event.stopPropagation();agOuvrirPerso('${x.id}')" title="${esc(x.titre)}">
+          <span class="ag-h">${hTxt(new Date(x.debut))}${qui?' · '+esc(qui.name.split(' ')[0]):''}</span><span class="ag-n">${x.prive?'🔒 ':''}${esc(x.titre)}</span></button>`;
+      }
       const l=LEADS.find(x=>x.id===r.leadId)||{},debut=new Date(d),top=((debut.getHours()-h0)+debut.getMinutes()/60)*H,haut=Math.max(24,(f-d)/36e5*H-2);
       const coul=session.role==='direction'&&AG.com==='tous'?agCouleur(r.commercialId):(r.type==='R2'?'var(--ambre)':'var(--bleu)');
       const com=session.role==='direction'&&AG.com==='tous'?teamMember(r.commercialId):null;
@@ -3869,16 +3888,16 @@ function renderAgenda(){
         <span class="ag-h">${esc(r.heure||'')} · ${r.type}${r.fait?' ✓':''}${com?' · '+esc(com.name.split(' ')[0]):''}</span>
         <span class="ag-n">${l.typeClient?'🏢 ':''}${esc(l.nom||'Prospect supprimé')}</span>${haut>44&&l.ville?`<span class="ag-v">${esc(l.ville)}</span>`:''}</button>`;
     }).join('');
-    const rp=rappels.filter(x=>x.c.rappel===iso);
+    const rp=rappels.filter(x=>x.c.rappel===iso),pjour=persoJour.filter(x=>x.jour<=iso&&x.jourFin>=iso);
     const j=agJour(iso),libre=Math.max(0,10-liste.reduce((t,r)=>{const d=debutRdv(r),hh=d.getHours()+d.getMinutes()/60;return t+(hh<19&&hh>=9?Math.min(r.duree||60,(19-hh)*60)/60:0);},0));
-    return {iso,j,liste,evts,rp,libre};
+    return {iso,j,liste,evts,rp,libre,pjour,occupe:pj.length+pjour.length};
   });
   const maint=new Date(),ligneMaint=jours.includes(auj)&&maint.getHours()>=h0&&maint.getHours()<h1?((maint.getHours()-h0)+maint.getMinutes()/60)*H:null;
   box.innerHTML=`<div class="ag-cal" style="--h:${H}px;--n:${jours.length}">
     <div class="ag-tete"><div class="ag-gout"></div>${cols.map(c=>`<div class="ag-jt${c.iso===auj?' auj':''}${c.iso<auj?' passe':''}" onclick="AG.ref=agJour('${c.iso}');agVue('jour')">
       <span class="ag-js">${c.j.toLocaleDateString('fr-FR',{weekday:'short'}).replace('.','')}</span><span class="ag-jn">${c.j.getDate()}</span>
-      <span class="ag-jl">${c.liste.length?c.liste.length+' RDV':c.iso<auj?'':'libre'}</span></div>`).join('')}</div>
-    ${cols.some(c=>c.rp.length)?`<div class="ag-rappels"><div class="ag-gout ag-gl">Rappels</div>${cols.map(c=>`<div class="ag-rc">${c.rp.map(x=>`<button class="ag-rp" onclick="openLeadDetail(${x.l.id})" title="${esc(x.c.texte||'')}">📞 ${esc(x.l.nom)}</button>`).join('')}</div>`).join('')}</div>`:''}
+      <span class="ag-jl">${c.liste.length?c.liste.length+' RDV':c.iso<auj?'':c.occupe?'':'libre'}</span></div>`).join('')}</div>
+    ${cols.some(c=>c.rp.length||c.pjour.length)?`<div class="ag-rappels"><div class="ag-gout ag-gl">Journée</div>${cols.map(c=>`<div class="ag-rc">${c.pjour.map(x=>{const qui=session.role==='direction'&&x.pour!==session.id?teamMember(x.pour):null;return `<button class="ag-rp ag-rp-perso" style="--c:${qui?agCouleur(x.pour):'#7A8794'}" onclick="agOuvrirPerso('${x.id}')" title="${esc(x.titre)}">${x.prive?'🔒 ':''}${qui?esc(qui.name.split(' ')[0])+' · ':''}${esc(x.titre)}</button>`;}).join('')}${c.rp.map(x=>`<button class="ag-rp" onclick="openLeadDetail(${x.l.id})" title="${esc(x.c.texte||'')}">📞 ${esc(x.l.nom)}</button>`).join('')}</div>`).join('')}</div>`:''}
     <div class="ag-corps" id="ag-corps">
       <div class="ag-gout">${heures.map(h=>`<div class="ag-hl"><span>${h}h</span></div>`).join('')}</div>
       ${cols.map(c=>`<div class="ag-col${c.iso===auj?' auj':''}${c.iso<auj?' passe':''}" data-iso="${c.iso}" onclick="agCreneau(event,'${c.iso}',${h0},${H})">
@@ -3895,6 +3914,88 @@ function renderAgenda(){
     corps.addEventListener('touchstart',e=>{x0=e.touches[0].clientX;y0=e.touches[0].clientY;},{passive:true});
     corps.addEventListener('touchend',e=>{if(x0===null)return;const dx=e.changedTouches[0].clientX-x0,dy=e.changedTouches[0].clientY-y0;x0=null;if(Math.abs(dx)>70&&Math.abs(dx)>2*Math.abs(dy))agDeplacer(dx<0?1:-1);},{passive:true});
   }
+}
+/* ─────────── Agendas perso (iCloud, Google, Outlook…) ───────────
+   Les liens restent sur le Pi (jamais synchronisés vers les autres appareils). Le Pi relit les agendas tous les quarts d'heure
+   et renvoie les événements de la période affichée : la direction voit ceux de toute l'équipe, en « Occupé » ou avec le titre
+   selon le choix de chacun. */
+const PERSO={cle:'',evts:[],erreurs:[],charge:false};
+function persoVisibles(){
+  if(session.role!=='direction')return PERSO.evts.filter(x=>x.pour===session.id);
+  return AG.com&&AG.com!=='tous'?PERSO.evts.filter(x=>x.pour===AG.com):PERSO.evts;
+}
+async function chargerPerso(d,f,forcer){
+  if(!synchroActive())return;
+  const cle=d+'|'+f;if(PERSO.cle===cle&&!forcer)return;
+  PERSO.cle=cle;PERSO.charge=true;
+  try{
+    const j=await (await appelServeur(`/pf/agendas-perso/evenements?debut=${d}&fin=${f}${forcer?'&forcer=1':''}`,{delai:40000})).json();
+    if(PERSO.cle!==cle)return;
+    PERSO.evts=j.evenements||[];PERSO.erreurs=j.erreurs||[];
+  }catch(e){PERSO.evts=PERSO.cle===cle?PERSO.evts:[];PERSO.erreurs=[{erreur:e.message}];}
+  PERSO.charge=false;
+  if(PERSO.cle===cle&&currentView()==='agenda'&&AG.vue!=='liste')renderAgenda();
+}
+function agOuvrirPerso(id){
+  const x=PERSO.evts.find(e=>e.id===id);if(!x)return;
+  const d=new Date(x.debut),f=new Date(x.fin),qui=teamMember(x.pour);
+  const quand=x.journee?(x.jour===x.jourFin?fmtDate(x.jour):`du ${fmtDate(x.jour)} au ${fmtDate(x.jourFin)}`)+' · journée entière'
+    :`${d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})} · ${hTxt(d)} – ${hTxt(f)}`;
+  openModal(x.prive?'Occupé':esc(x.titre),quand,
+    `${x.lieu?`<p style="font-size:13px">📍 ${esc(x.lieu)}</p>`:''}
+     <p class="t-sub" style="margin-top:6px">Agenda perso « ${esc(x.agenda)} »${qui&&x.pour!==session.id?' de '+esc(qui.name):''}.</p>
+     ${x.prive?'<p class="muted" style="font-size:12px;margin-top:6px">🔒 Seule la plage est partagée, pas le détail.</p>':''}
+     <p class="muted" style="font-size:12px;margin-top:6px">À modifier dans l’app Calendrier : l’appli ne fait que l’afficher.</p>`,
+    `<button class="btn btn-primary" onclick="closeModal()">OK</button>`);
+}
+async function openAgendasPerso(){
+  if(!synchroActive()){openModal('Agendas perso','',`<p style="font-size:13px">Cette fonction passe par le serveur du bureau : connectez-vous d’abord dans « Mes données → Serveur du bureau ».</p>`,`<button class="btn btn-primary" onclick="closeModal()">OK</button>`);return;}
+  openModal('Agendas perso','Chargement…','<p class="muted">Lecture de vos agendas sur le serveur…</p>','');
+  let j;try{j=await (await appelServeur('/pf/agendas-perso')).json();}
+  catch(e){openModal('Agendas perso','',`<p style="font-size:13px">⚠️ ${esc(e.message)}</p>`,`<button class="btn btn-primary" onclick="closeModal()">OK</button>`);return;}
+  window._agPerso=(j.agendas||[]).map(a=>Object.assign({},a));
+  afficherAgendasPerso(j.repetitions===false);
+}
+function afficherAgendasPerso(sansRep){
+  const L=window._agPerso||[],aut=session.role==='direction'?'Le reste de la direction':'David et Alison (direction)';
+  const ligne=(a,i)=>`<div class="ag-li" style="align-items:flex-start">
+    <div style="min-width:0"><div class="t-main">${esc(a.nom)}</div>
+      <div class="t-sub">${a.erreur?`<span style="color:var(--rouge)">⚠️ ${esc(a.erreur)}</span>`:a.maj?'✓ Lu à '+new Date(a.maj*1000).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}):'Pas encore lu'}</div>
+      <div class="t-sub">${aut} voi${session.role==='direction'?'t':'ent'} : <select onchange="window._agPerso[${i}].voir=this.value;enregistrerAgendasPerso()" style="font:inherit;font-size:12px;border:1px solid #DDE3EA;border-radius:6px;padding:1px 4px">
+        <option value="occupe" ${a.voir!=='details'?'selected':''}>« Occupé » seulement</option><option value="details" ${a.voir==='details'?'selected':''}>le titre des événements</option></select></div></div>
+    <button class="ic-btn" title="Retirer cet agenda" onclick="window._agPerso.splice(${i},1);enregistrerAgendasPerso()">${icon('trash',15)}</button></div>`;
+  openModal('Agendas perso','Vos autres agendas, affichés en gris dans l’onglet Agenda',`
+    ${L.length?L.map(ligne).join(''):'<p class="muted" style="font-size:13px">Aucun agenda perso pour l’instant.</p>'}
+    ${sansRep?'<p class="muted" style="font-size:12px;margin-top:8px">ℹ️ Le serveur ne sait pas encore lire les événements répétés (relancez l’installation sur le Pi).</p>':''}
+    <div class="sec-lbl" style="margin-top:16px">Ajouter un agenda</div>
+    <div class="form-row"><div class="field"><label>Nom</label><input id="ap-nom" placeholder="Perso, Famille…"></div>
+      <div class="field"><label>${aut} voi${session.role==='direction'?'t':'ent'}</label><select id="ap-voir"><option value="occupe">« Occupé » seulement</option><option value="details">le titre des événements</option></select></div></div>
+    <div class="field"><label>Lien d’abonnement (.ics / webcal)</label><input id="ap-url" placeholder="webcal://p…-caldav.icloud.com/published/2/…" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <button class="btn btn-primary btn-sm" onclick="ajouterAgendaPerso()">Ajouter</button>
+    <details style="margin-top:14px;font-size:12.5px;color:var(--ardoise)"><summary style="cursor:pointer;font-weight:600">Où trouver ce lien ?</summary>
+      <p style="margin-top:8px"><b>iCloud (iPhone)</b> : app Calendrier → <i>Calendriers</i> → ⓘ à côté de l’agenda → activez <i>Calendrier public</i> → <i>Partager le lien…</i> → <i>Copier</i>.</p>
+      <p style="margin-top:6px"><b>Google Agenda (ordinateur)</b> : ⚙️ Paramètres → cliquez sur l’agenda → <i>Intégrer l’agenda</i> → <i>Adresse secrète au format iCal</i>.</p>
+      <p style="margin-top:6px"><b>Outlook</b> : Paramètres → Calendrier → <i>Calendriers partagés</i> → <i>Publier un calendrier</i> → lien ICS.</p>
+      <p style="margin-top:6px">Ce lien est secret : il reste sur le serveur du bureau, il n’est envoyé à aucun téléphone.</p></details>`,
+    `<button class="btn btn-ghost" onclick="closeModal();PERSO.cle='';renderAgenda()">Fermer</button>`);
+}
+function ajouterAgendaPerso(){
+  const url=val('ap-url').trim();
+  if(!/^(webcal|https?):\/\/\S+$/i.test(url)){toast('Collez le lien de l’agenda (il commence par webcal:// ou https://).','⚠️');return;}
+  window._agPerso.push({nom:val('ap-nom').trim()||'Agenda perso',url,voir:val('ap-voir')});
+  enregistrerAgendasPerso(true);
+}
+async function enregistrerAgendasPerso(ajout){
+  const corps=JSON.stringify({agendas:window._agPerso.map(a=>({id:a.id,nom:a.nom,url:a.url,voir:a.voir}))});
+  if(ajout)toast('Lecture de l’agenda…','⏳');
+  try{
+    const j=await (await appelServeur('/pf/agendas-perso',{method:'PUT',body:corps,headers:{'Content-Type':'application/json'},delai:40000})).json();
+    window._agPerso=j.agendas||[];PERSO.cle='';
+    const err=ajout&&window._agPerso.length&&window._agPerso[window._agPerso.length-1].erreur;
+    toast(err?'Agenda ajouté, mais illisible pour l’instant : vérifiez le lien.':ajout?'Agenda ajouté.':'Enregistré.',err?'⚠️':'📅');
+    logAct(ajout?'Agenda perso ajouté':'Agendas perso modifiés','');
+  }catch(e){toast('Échec : '+e.message,'⚠️');if(ajout)window._agPerso.pop();}
+  afficherAgendasPerso();
 }
 function agCreneau(e,iso,h0,H){
   if(e.target.closest('.ag-ev'))return;

@@ -12,12 +12,12 @@ Accès : chaque personne a son code personnel (en-tête X-Code), enregistré hac
 (outil : comptes.py). Le serveur n'écoute que sur la machine elle-même : Tailscale le publie en https
 pour les seuls appareils du réseau privé.
 """
-import hashlib, hmac, json, os, re, tarfile, tempfile, threading, time
+import hashlib, hmac, json, os, re, tarfile, tempfile, threading, time, urllib.request
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.5.0'
+VERSION = '1.6.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -290,6 +290,216 @@ def agenda_ics(c, equipe):
     return ('\r\n'.join(ics_plier(l) for l in lignes) + '\r\n').encode('utf-8')
 
 
+# ── Agendas perso (iCloud, Google, Outlook…) ─────────────
+# Chaque personne enregistre ici le lien d'abonnement (.ics) de ses agendas personnels. Le lien reste sur le Pi :
+# il n'est jamais synchronisé vers les autres appareils. Le Pi relit chaque agenda au plus tous les quarts d'heure.
+# La direction voit les agendas de toute l'équipe ; chacun choisit si elle voit « Occupé » ou le titre.
+try:
+    from dateutil.rrule import rrulestr
+except ImportError:                     # sans python3-dateutil : seule la 1re occurrence des événements répétés
+    rrulestr = None
+PERSO = os.path.join(DATA, 'agendas-perso.json')
+PERSO_CACHE = os.path.join(DATA, 'agendas-perso')
+os.makedirs(PERSO_CACHE, exist_ok=True)
+PARIS = ZoneInfo('Europe/Paris')
+_verrou_perso = threading.Lock()
+_etat_perso = {}                        # id d'agenda → {maj, erreur, n}
+
+
+def lire_perso():
+    try:
+        with open(PERSO, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def url_agenda(u):
+    u = str(u or '').strip()
+    if u.lower().startswith('webcal://'):
+        u = 'https://' + u[9:]
+    if os.environ.get('SUBLIME_TEST_HTTP') and u.startswith('http://127.0.0.1:'):
+        return u                        # essais automatiques uniquement
+    if not re.match(r'^https://[^\s/]+\.[^\s/]+/\S*$', u) or len(u) > 2000:
+        return None
+    return u
+
+
+def charger_agenda(a, forcer=False):
+    """Contenu .ics de l'agenda (copie locale de moins de 15 min, sinon relu en ligne)."""
+    f = os.path.join(PERSO_CACHE, a['id'] + '.ics')
+    frais = os.path.exists(f) and time.time() - os.path.getmtime(f) < 900
+    if not frais or forcer:
+        try:
+            req = urllib.request.Request(a['url'], headers={'User-Agent': 'Mozilla/5.0 (Sublime Toit agenda)', 'Accept': 'text/calendar,*/*'})
+            with urllib.request.urlopen(req, timeout=12) as r:
+                corps = r.read(8 * 1024 * 1024 + 1)
+            if len(corps) > 8 * 1024 * 1024 or b'BEGIN:VCALENDAR' not in corps[:4096].upper():
+                raise ValueError('ce lien ne renvoie pas un agenda (.ics)')
+            ecrire(f, corps)
+            _etat_perso[a['id']] = {'maj': time.time(), 'erreur': ''}
+        except Exception as e:   # réseau, lien expiré… : on garde la dernière copie
+            msg = str(getattr(e, 'reason', '') or e)[:160]
+            _etat_perso[a['id']] = {'maj': os.path.getmtime(f) if os.path.exists(f) else 0, 'erreur': msg or 'injoignable'}
+    try:
+        with open(f, encoding='utf-8', errors='replace') as fh:
+            return fh.read()
+    except OSError:
+        return ''
+
+
+def ics_lignes(texte):
+    lignes = []
+    for l in texte.replace('\r\n', '\n').replace('\r', '\n').split('\n'):
+        if l[:1] in (' ', '\t') and lignes:
+            lignes[-1] += l[1:]
+        elif l:
+            lignes.append(l)
+    return lignes
+
+
+def ics_valeur(v):
+    return v.replace('\\n', '\n').replace('\\N', '\n').replace('\\,', ',').replace('\\;', ';').replace('\\\\', '\\')
+
+
+def ics_quand(params, v):
+    """→ (datetime aware, journée entière ?)"""
+    v = v.strip()
+    if params.get('VALUE') == 'DATE' or re.match(r'^\d{8}$', v):
+        return datetime.strptime(v[:8], '%Y%m%d').replace(tzinfo=PARIS), True
+    if v.endswith('Z'):
+        return datetime.strptime(v[:15], '%Y%m%dT%H%M%S').replace(tzinfo=timezone.utc), False
+    tz = PARIS
+    if params.get('TZID'):
+        try:
+            tz = ZoneInfo(params['TZID'].strip('"'))
+        except Exception:
+            tz = PARIS                  # fuseau Windows ou inconnu : heure de Paris
+    return datetime.strptime(v[:15], '%Y%m%dT%H%M%S').replace(tzinfo=tz), False
+
+
+def ics_duree(v):
+    m = re.match(r'^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$', v.strip())
+    if not m:
+        return None
+    sg, w, d, h, mi, se = m.groups()
+    t = timedelta(weeks=int(w or 0), days=int(d or 0), hours=int(h or 0), minutes=int(mi or 0), seconds=int(se or 0))
+    return -t if sg == '-' else t
+
+
+def evenements_ics(texte, debut, fin):
+    """Événements (occurrences des répétitions comprises) qui touchent [debut, fin[."""
+    evts, bloc = [], None
+    for l in ics_lignes(texte):
+        if l == 'BEGIN:VEVENT':
+            bloc = {'EXDATE': []}
+            continue
+        if l == 'END:VEVENT':
+            if bloc:
+                evts.append(bloc)
+            bloc = None
+            continue
+        if bloc is None or ':' not in l:
+            continue
+        tete, _, val = l.partition(':')
+        nom, *ps = tete.split(';')
+        params = dict(x.split('=', 1) for x in ps if '=' in x)
+        nom = nom.upper()
+        if nom in ('DTSTART', 'DTEND', 'RECURRENCE-ID'):
+            try:
+                bloc[nom] = ics_quand(params, val)
+            except ValueError:
+                pass
+        elif nom == 'EXDATE':
+            for x in val.split(','):
+                try:
+                    bloc['EXDATE'].append(ics_quand(params, x)[0])
+                except ValueError:
+                    pass
+        elif nom in ('SUMMARY', 'LOCATION', 'UID', 'RRULE', 'DURATION', 'STATUS', 'TRANSP'):
+            bloc[nom] = ics_valeur(val) if nom in ('SUMMARY', 'LOCATION') else val.strip()
+    # Occurrences modifiées (RECURRENCE-ID) : remplacent l'occurrence d'origine
+    remplace = {(e.get('UID'), e['RECURRENCE-ID'][0].astimezone(timezone.utc)) for e in evts if 'RECURRENCE-ID' in e}
+    out = []
+    for e in evts:
+        if 'DTSTART' not in e or e.get('STATUS', '').upper() == 'CANCELLED' or str(e.get('UID', '')).endswith('@sublime-toit'):
+            continue                    # annulé, ou un RDV de la plateforme elle-même (abonnement « Sublime Toit »)
+        d0, journee = e['DTSTART']
+        if 'DTEND' in e:
+            duree = e['DTEND'][0] - d0
+        else:
+            duree = ics_duree(e.get('DURATION', '')) or (timedelta(days=1) if journee else timedelta(0))
+        if duree <= timedelta(0):
+            duree = timedelta(days=1) if journee else timedelta(minutes=30)
+        if not journee and e.get('TRANSP', '').upper() == 'TRANSPARENT':
+            continue                    # marqué « disponible » : ne bloque pas
+        debuts = [d0]
+        if e.get('RRULE') and 'RECURRENCE-ID' not in e:
+            if rrulestr:
+                try:
+                    regle = e['RRULE']
+                    if journee or d0.tzinfo is not None:
+                        # dateutil veut UNTIL dans le même genre de date que DTSTART
+                        regle = re.sub(r'UNTIL=(\d{8})(?:T\d{6}Z?)?', lambda m: 'UNTIL=' + m.group(1) + 'T235959', regle) if journee else \
+                            re.sub(r'UNTIL=(\d{8}T\d{6})(?!Z)', r'UNTIL=\1Z', regle)
+                    base = d0.replace(tzinfo=None) if journee else d0
+                    r = rrulestr(regle, dtstart=base, ignoretz=False)
+                    lo, hi = debut - duree, fin
+                    if journee:
+                        lo, hi = lo.replace(tzinfo=None), hi.replace(tzinfo=None)
+                    debuts = [x.replace(tzinfo=PARIS) if journee else x for x in r.between(lo, hi, inc=True)]
+                except Exception:
+                    debuts = [d0]
+        exclus = {x.astimezone(timezone.utc) for x in e['EXDATE']}
+        for d in debuts:
+            du = d.astimezone(timezone.utc)
+            if e.get('RRULE') and (du in exclus or (e.get('UID'), du) in remplace):
+                continue
+            f = d + duree
+            if f <= debut or d >= fin:
+                continue
+            out.append({'uid': e.get('UID', ''), 'debut': d, 'fin': f, 'journee': journee,
+                        'titre': e.get('SUMMARY', '') or '(sans titre)', 'lieu': e.get('LOCATION', '')})
+    return out
+
+
+def evenements_perso(c, debut, fin, forcer=False):
+    tout, erreurs = [], []
+    voir_tous = c.get('role') == 'direction'
+    for ident, agendas in lire_perso().items():
+        if ident != c['id'] and not voir_tous:
+            continue
+        for a in agendas:
+            with _verrou_perso:
+                texte = charger_agenda(a, forcer)
+            et = _etat_perso.get(a['id'], {})
+            if et.get('erreur'):
+                erreurs.append({'pour': ident, 'agenda': a.get('nom', ''), 'erreur': et['erreur']})
+            details = ident == c['id'] or a.get('voir') == 'details'
+            try:
+                liste = evenements_ics(texte, debut, fin)
+            except Exception as e:
+                erreurs.append({'pour': ident, 'agenda': a.get('nom', ''), 'erreur': 'agenda illisible'})
+                liste = []
+            for x in liste:
+                tout.append({'id': hashlib.sha1(('%s|%s|%s' % (a['id'], x['uid'], x['debut'].isoformat())).encode()).hexdigest()[:16],
+                             'pour': ident, 'agenda': a.get('nom', ''), 'journee': x['journee'],
+                             'debut': x['debut'].astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
+                             'fin': x['fin'].astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
+                             'jour': x['debut'].astimezone(PARIS).strftime('%Y-%m-%d') if x['journee'] else '',
+                             'jourFin': (x['fin'].astimezone(PARIS) - timedelta(seconds=1)).strftime('%Y-%m-%d') if x['journee'] else '',
+                             'titre': x['titre'] if details else 'Occupé', 'lieu': x['lieu'] if details else '', 'prive': not details})
+    tout.sort(key=lambda x: x['debut'])
+    return tout, erreurs
+
+
+def mes_agendas(c):
+    return [{'id': a['id'], 'nom': a.get('nom', ''), 'url': a['url'], 'voir': a.get('voir', 'occupe'),
+             'maj': _etat_perso.get(a['id'], {}).get('maj') or (os.path.getmtime(os.path.join(PERSO_CACHE, a['id'] + '.ics'))
+                                                                   if os.path.exists(os.path.join(PERSO_CACHE, a['id'] + '.ics')) else 0),
+             'erreur': _etat_perso.get(a['id'], {}).get('erreur', '')} for a in lire_perso().get(c['id'], [])]
+
+
 class Gestion(BaseHTTPRequestHandler):
     server_version = 'SublimeSynchro/' + VERSION
     protocol_version = 'HTTP/1.1'
@@ -398,6 +608,17 @@ class Gestion(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(bloc)
             return
+        if parts == ['pf', 'agendas-perso']:
+            return self.repondre(200, {'agendas': mes_agendas(c), 'repetitions': bool(rrulestr)})
+        if parts == ['pf', 'agendas-perso', 'evenements']:
+            try:
+                d = datetime.strptime(params.get('debut', ''), '%Y-%m-%d').replace(tzinfo=PARIS)
+                f = datetime.strptime(params.get('fin', ''), '%Y-%m-%d').replace(tzinfo=PARIS) + timedelta(days=1)
+                assert timedelta(0) < f - d <= timedelta(days=93)
+            except (ValueError, AssertionError):
+                return self.repondre(400, {'erreur': 'Période invalide'})
+            evts, erreurs = evenements_perso(c, d, f, params.get('forcer') == '1')
+            return self.repondre(200, {'evenements': evts, 'erreurs': erreurs})
         if parts == ['pf', 'agenda', 'lien']:
             return self.repondre(200, {'chemin': '/pf/agenda/%s-%s.ics' % (c['id'], jeton(c['id'])), 'direction': c.get('role') == 'direction'})
         if parts == ['pf', 'sms', 'suivant']:
@@ -456,6 +677,38 @@ class Gestion(BaseHTTPRequestHandler):
                 self.rfile.read(n)
             noter_envoye(parts[3], c['id'])
             return self.repondre(200, {'ok': True})
+        if parts == ['pf', 'agendas-perso']:
+            corps = self.lire_corps(200000)
+            if corps is None:
+                return
+            try:
+                liste = json.loads(corps).get('agendas')
+                assert isinstance(liste, list) and len(liste) <= 12
+            except (ValueError, AssertionError, AttributeError):
+                return self.repondre(400, {'erreur': 'Données illisibles'})
+            avant = {a['id']: a for a in lire_perso().get(c['id'], [])}
+            propres = []
+            for a in liste:
+                u = url_agenda(a.get('url'))
+                if not u:
+                    return self.repondre(400, {'erreur': 'Lien d’agenda invalide : « %s »' % str(a.get('url', ''))[:60]})
+                ident = a.get('id') if isinstance(a.get('id'), str) and a.get('id') in avant else c['id'] + '-' + hashlib.sha1(os.urandom(8)).hexdigest()[:10]
+                propres.append({'id': ident, 'nom': str(a.get('nom') or 'Agenda perso')[:60], 'url': u,
+                                'voir': 'details' if a.get('voir') == 'details' else 'occupe'})
+            with _verrou_perso:
+                tout = lire_perso()
+                tout[c['id']] = propres
+                ecrire(PERSO, json.dumps(tout, ensure_ascii=False, indent=1).encode('utf-8'))
+                for ident in set(avant) - {a['id'] for a in propres}:      # agenda retiré : sa copie aussi
+                    try:
+                        os.remove(os.path.join(PERSO_CACHE, ident + '.ics'))
+                    except OSError:
+                        pass
+                    _etat_perso.pop(ident, None)
+                for a in propres:                                          # nouveau ou lien changé : on le lit tout de suite
+                    if a['id'] not in avant or avant[a['id']]['url'] != a['url']:
+                        charger_agenda(a, True)
+            return self.repondre(200, {'ok': True, 'agendas': mes_agendas(c)})
         if len(parts) != 3 or parts[0] not in ESPACES or not ID_OK.match(parts[2]):
             return self.repondre(404, {'erreur': 'Inconnu'})
         esp, base = parts[0], os.path.join(DATA, parts[0])
