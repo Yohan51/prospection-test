@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.7.0'
+VERSION = '1.8.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -428,7 +428,7 @@ def evenements_ics(texte, debut, fin):
     remplace = {(e.get('UID'), e['RECURRENCE-ID'][0].astimezone(timezone.utc)) for e in evts if 'RECURRENCE-ID' in e}
     out = []
     for e in evts:
-        if 'DTSTART' not in e or e.get('STATUS', '').upper() == 'CANCELLED' or str(e.get('UID', '')).endswith('@sublime-toit'):
+        if 'DTSTART' not in e or e.get('STATUS', '').upper() == 'CANCELLED' or (str(e.get('UID', '')).endswith('@sublime-toit') or re.match(r'^st[0-9a-f]{30}@google\.com$', str(e.get('UID', '')))):
             continue                    # annulé, ou un RDV de la plateforme elle-même (abonnement « Sublime Toit »)
         d0, journee = e['DTSTART']
         if 'DTEND' in e:
@@ -814,6 +814,17 @@ class Gestion(BaseHTTPRequestHandler):
             return self.repondre(200, {'evenements': evts, 'erreurs': erreurs})
         if parts == ['pf', 'agenda', 'lien']:
             return self.repondre(200, {'chemin': '/pf/agenda/%s-%s.ics' % (c['id'], jeton(c['id'])), 'direction': c.get('role') == 'direction'})
+        if parts[:3] == ['pf', 'sms', 'md']:
+            # Relais Android (MacroDroid) : réponses en texte brut, « RIEN » s'il n'y a rien à envoyer.
+            # cle → clé du prochain SMS ; tel/<cle> et texte/<cle> → numéro et message de ce SMS (s'il est toujours à envoyer)
+            f = file_sms(c['id'])
+            txt = 'text/plain; charset=utf-8'
+            if parts[3:] == ['cle']:
+                return self.repondre(200, (f[0]['k'] if f else 'RIEN').encode('utf-8'), txt)
+            if len(parts) == 5 and parts[3] in ('tel', 'texte') and ID_OK.match(parts[4]):
+                x = next((i for i in f if i['k'] == parts[4]), None)
+                return self.repondre(200, (x[parts[3]] if x else 'RIEN').encode('utf-8'), txt)
+            return self.repondre(404, b'RIEN', txt)
         if parts == ['pf', 'sms', 'suivant']:
             f = file_sms(c['id'])
             return self.repondre(200, f[0] if f else {'rien': True})

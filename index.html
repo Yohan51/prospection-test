@@ -4014,8 +4014,8 @@ function formGoogleConfig(g){
   const retour=SYNC.url.replace(/\/+$/,'')+'/pf/google/retour';
   return `<div style="background:var(--bleu-pale);border-radius:var(--r-s);padding:10px 12px;margin-top:6px">
     <div class="field"><label>Adresse de retour à déclarer chez Google</label><div class="cp-cell"><code style="font-size:12px;word-break:break-all">${esc(retour)}</code>${btnCopie(retour,'Copier l’adresse de retour')}</div></div>
-    <div class="field"><label>ID client</label><input id="g-id" value="${esc(g.clientId||'')}" placeholder="…apps.googleusercontent.com" autocomplete="off" spellcheck="false"></div>
-    <div class="field"><label>Code secret du client</label><input id="g-sec" type="password" placeholder="${g.configure?'(inchangé si vide)':'GOCSPX-…'}" autocomplete="off"></div>
+    <div class="field"><label>ID client</label><input id="g-id" name="g-client-oauth" value="${esc(g.clientId||'')}" placeholder="…apps.googleusercontent.com" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false"></div>
+    <div class="field"><label>Code secret du client</label><input id="g-sec" name="g-secret-oauth" type="text" style="-webkit-text-security:disc" placeholder="${g.configure?'(inchangé si vide)':'GOCSPX-…'}" autocomplete="off" data-lpignore="true" data-1p-ignore spellcheck="false"></div>
     <button class="btn btn-primary btn-sm" onclick="enregistrerGoogleConfig()">Enregistrer</button></div>`;
 }
 async function enregistrerGoogleConfig(){
