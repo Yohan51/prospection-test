@@ -161,6 +161,7 @@ a{color:inherit;text-decoration:none;}
 .sb-id span{font-size:11px;color:rgba(255,255,255,.55);}
 .sb-nav{flex:1;overflow-y:auto;padding:10px 0;}
 .sb-cat{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.4);padding:14px 18px 6px;}
+.sb-pastille:empty{display:none}.sb-pastille{margin-left:auto;background:#D1483C;color:#fff;font-size:11px;font-weight:700;border-radius:10px;min-width:20px;height:20px;line-height:20px;text-align:center;padding:0 6px}
 .sb-item{display:flex;align-items:center;gap:11px;padding:9px 18px;font-size:13.5px;color:rgba(255,255,255,.72);cursor:pointer;border-left:3px solid transparent;transition:background .14s, color .14s;}
 .sb-item:hover{background:rgba(255,255,255,.07);color:#fff;}
 .sb-item.active{background:rgba(76,162,52,.16);color:#fff;border-left-color:var(--vert);}
@@ -221,6 +222,7 @@ a{color:inherit;text-decoration:none;}
 .ag-maint::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--rouge)}
 .ag-aide{font-size:11.5px;padding:8px 12px;margin:0;border-top:1px solid #EEF1F4}
 .ag-res{max-height:50vh;overflow:auto}
+.ent-msg{margin-top:8px;font-size:13.5px;white-space:pre-wrap;background:#F6F8FA;border-radius:var(--r-s);padding:8px 10px;max-height:9.5em;overflow:auto}
 .ag-li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid #EEF1F4}
 @media (max-width:700px){.ag-barre>.ag-nav:last-child{width:100%}.ag-barre .seg{width:100%}.ag-barre .seg button{white-space:nowrap;padding:7px 4px}.ag-gl{font-size:0}.ag-gl::after{content:'📞';font-size:12px}.ag-titre{width:100%;margin:4px 0 0}.ag-tete,.ag-rappels,.ag-corps{grid-template-columns:34px repeat(var(--n),minmax(0,1fr))}.ag-hl span{right:3px;font-size:9.5px}.ag-n{font-size:11px}.ag-jn{font-size:16px;width:28px;height:28px;line-height:28px}}
 .cp-cell{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;}
@@ -820,6 +822,7 @@ const NAV={
     {id:'dashboard', label:'Tableau de bord'},
     {id:'tresorerie',label:'Trésorerie'},
     {cat:'Commercial'},
+    {id:'entrants',  label:'Leads entrants'},
     {id:'prospects', label:'Prospects'},
     {id:'ventes',    label:'Ventes signées'},
     {id:'agenda',    label:'Agenda'},
@@ -858,6 +861,7 @@ const SVG={
   leads:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
   pipeline:'<path d="M3 5h18M6 12h12M10 19h4"/>',
   ventes:'<path d="M20 6 9 17l-5-5"/>',
+  entrants:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   agenda:'<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/>',
   chantiers:'<path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6"/>',
   planning:'<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4M7.5 13h3M7.5 16.5h6"/>',
@@ -894,7 +898,7 @@ const PRESTATIONS=[
   {key:'amelioration',label:'Amélioration toiture', col:'#4CA234'},
   {key:'autre',     label:'Autre',                  col:'#7A8591'},
 ];
-function prest(k){return PRESTATIONS.find(p=>p.key===k)||{key:k,label:k,col:'#7A8591'};}
+function prest(k){return PRESTATIONS.find(p=>p.key===k)||{key:k,label:k||'À préciser',col:'#7A8591'};}
 function prestDot(k){return '<span class="pdot" style="background:'+prest(k).col+'"></span>';}
 
 /* Statuts de chantier (cycle de vie terrain) */
@@ -915,7 +919,7 @@ const SOURCES=[
   {key:'salon',label:'Salon / Foire'},{key:'gms',label:'GMS'},
   {key:'pap',label:'Porte-à-porte'},{key:'ancien',label:'Ancien client'},
   {key:'site',label:'Site web'},{key:'appel',label:'Appel entrant'},
-  {key:'bouche',label:'Bouche-à-oreille'},{key:'autre',label:'Autre'},
+  {key:'bouche',label:'Bouche-à-oreille'},{key:'instagram',label:'Instagram'},{key:'mail',label:'E-mail'},{key:'autre',label:'Autre'},
 ];
 function srcLabel(k){const s=SOURCES.find(x=>x.key===k);return s?s.label:(k||'—');}
 
@@ -950,6 +954,7 @@ let CHANTIERS=[];
 /* Trésorerie : charges & encaissements */
 let CHARGES=[];
 let ENCAISSEMENTS=[];
+let ENTRANTS=[];        /* leads entrants (site, Facebook, Instagram, appels…) avant attribution */
 /* Pilotage mensuel : saisie CA facturé TTC + achats par mois, par exercice.
    Exercice glissant OCT→SEPT (BTP). Clé = année civile du mois d'octobre.
    PILOTAGE[annee] = { tvaCA:10, mois:[{caTTC, achats} x12] }  index 0=OCT … 11=SEPT */
@@ -1050,11 +1055,11 @@ let DASH={}; /* configuration du tableau de bord par rôle : {role:[widgetId,...
 ═══════════════════════════════════════════════════════════ */
 let _dernierId=0;
 function nouvelId(){let n=Date.now()*1000+Math.floor(Math.random()*1000);if(n<=_dernierId)n=_dernierId+1;_dernierId=n;return n;}
-const SEQ={};['lead','rdv','chantier','charge','enc'].forEach(k=>Object.defineProperty(SEQ,k,{get:nouvelId,set(){},enumerable:true}));
+const SEQ={};['lead','rdv','chantier','charge','enc','entrant'].forEach(k=>Object.defineProperty(SEQ,k,{get:nouvelId,set(){},enumerable:true}));
 let SUPPR=[];      /* [{col,id,maj,par}] fiches supprimées */
 let MAJ_GLOBAL={}; /* {PILOTAGE,DASH,STAGES : date de dernière modification} */
 let MIGR={};       /* anciens numéros → nouveaux identifiants, par collection */
-const COLS={LEADS:()=>LEADS,RDVS:()=>RDVS,CHANTIERS:()=>CHANTIERS,CHARGES:()=>CHARGES,ENCAISSEMENTS:()=>ENCAISSEMENTS,TEAM:()=>TEAM};
+const COLS={LEADS:()=>LEADS,RDVS:()=>RDVS,CHANTIERS:()=>CHANTIERS,CHARGES:()=>CHARGES,ENCAISSEMENTS:()=>ENCAISSEMENTS,ENTRANTS:()=>ENTRANTS,TEAM:()=>TEAM};
 const GLOBAUX={PILOTAGE:()=>PILOTAGE,DASH:()=>DASH,STAGES:()=>STAGES};
 
 /* ── Photos dans IndexedDB ── */
@@ -1158,7 +1163,7 @@ function loadStore(){
     if(!raw)return false;
     const d=JSON.parse(raw);
     TEAM=d.TEAM||[];LEADS=d.LEADS||[];RDVS=d.RDVS||[];CHANTIERS=d.CHANTIERS||[];
-    CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];
+    CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];ENTRANTS=d.ENTRANTS||[];
     if(Array.isArray(d.STAGES)&&d.STAGES.length)STAGES=d.STAGES;
     if(d.PILOTAGE&&typeof d.PILOTAGE==='object')PILOTAGE=d.PILOTAGE;
     if(d.DASH&&typeof d.DASH==='object')DASH=d.DASH;
@@ -1367,7 +1372,7 @@ async function connexionServeur(){
   if(premiere&&demoPresente){
     fin();
     confirmModal('Première connexion',`Cet appareil contient ${LEADS.length} prospect(s) et ${CHANTIERS.length} chantier(s) de démonstration. Ils vont être effacés pour ne pas être envoyés au serveur de l’entreprise. (Si vous y aviez saisi de vraies données, annulez et faites d’abord une sauvegarde depuis « Mes données ».)`,()=>{
-      LEADS=[];RDVS=[];CHANTIERS=[];CHARGES=[];ENCAISSEMENTS=[];JOURNAL=[];SUPPR=[];MAJ_GLOBAL={};
+      LEADS=[];RDVS=[];CHANTIERS=[];CHARGES=[];ENCAISSEMENTS=[];JOURNAL=[];ENTRANTS=[];SUPPR=[];MAJ_GLOBAL={};
       oublierEmpreintes();suivreChangements(false);try{localStorage.setItem(STORE_KEY+'_demoVidee','1');}catch(e){}
       saveStore(true);suite();
     },'Effacer et continuer',true);
@@ -1406,7 +1411,7 @@ function appliquerEquipe(liste){
 }
 
 /* ── Fusion d'un état reçu ── */
-const COLS_SYNC=['LEADS','RDVS','CHANTIERS','CHARGES','ENCAISSEMENTS'], GLOBAUX_SYNC=['PILOTAGE','STAGES'];
+const COLS_SYNC=['LEADS','RDVS','CHANTIERS','CHARGES','ENCAISSEMENTS','ENTRANTS'], GLOBAUX_SYNC=['PILOTAGE','STAGES'];
 function remplacerContenu(cible,src){for(const k of Object.keys(cible))delete cible[k];Object.assign(cible,src);}
 function fusionnerEtat(e){
   let n=0;
@@ -1508,7 +1513,7 @@ function rafraichirVue(){
 }
 function etatPourEnvoi(){
   return JSON.stringify({app:'sublime-toit',v:3,appareil:SYNC.appareil,par:session.id,
-    LEADS,RDVS,CHANTIERS,CHARGES,ENCAISSEMENTS,PILOTAGE,STAGES,JOURNAL:JOURNAL.slice(0,300),SUPPR,MAJ_GLOBAL,smsAFaire:smsPourRelais(),agendaRdv:agendaPourAbonnement()},remplPhotos);
+    LEADS,RDVS,CHANTIERS,CHARGES,ENCAISSEMENTS,ENTRANTS,PILOTAGE,STAGES,JOURNAL:JOURNAL.slice(0,300),SUPPR,MAJ_GLOBAL,smsAFaire:smsPourRelais(),agendaRdv:agendaPourAbonnement()},remplPhotos);
 }
 function synchroniser(manuel){
   if(!synchroActive()||!session)return Promise.resolve(false);
@@ -1537,6 +1542,7 @@ function synchroniser(manuel){
       }
       SYNC.dernier=new Date().toISOString();SYNC.erreur='';garderSync();
       if(recus||_aRafraichir)rafraichirVue();else majBoutonSauvegarde();
+      majPastilles();alerterNouveaux();
       if(manuel)toast(recus?`Synchronisé : ${recus} changement(s) reçu(s)`:'Synchronisé, tout est à jour','🔄');
       return true;
     }catch(e){
@@ -1638,8 +1644,9 @@ function buildSidebar(){
   const nav=document.getElementById('sb-nav');
   nav.innerHTML=NAV[session.role].map(it=>{
     if(it.cat)return `<div class="sb-cat">${it.cat}</div>`;
-    return `<div class="sb-item" data-view="${it.id}" onclick="go('${it.id}')"><span class="ic">${icon(it.id)}</span>${it.label}</div>`;
+    return `<div class="sb-item" data-view="${it.id}" onclick="go('${it.id}')"><span class="ic">${icon(it.id)}</span>${it.label}<span class="sb-pastille" data-pastille="${it.id}"></span></div>`;
   }).join('');
+  majPastilles();
 }
 
 function toggleSidebar(open){
@@ -1680,6 +1687,7 @@ function go(viewId){
   toggleSidebar(false);
   window.scrollTo(0,0);
   animateCounters();
+  majPastilles();
 }
 /* Compteur animé des valeurs KPI (easeOut, format fr conservé) */
 function animateCounters(){
@@ -2576,6 +2584,7 @@ function openLeadDetail(id){
       <div class="field"><label>Changer d'étape</label><select onchange="changeStage(${l.id},this.value)">${stageOpts}</select></div>
       <div class="field"><label>Montant HT (€)</label><input type="number" value="${l.montantHT||l.montant||0}" onchange="updateLeadField(${l.id},'montant',parseFloat(this.value)||0);if(LEADS.find(x=>x.id===${l.id}).stage==='signe')updateLeadField(${l.id},'montantHT',parseFloat(this.value)||0)"></div>
     </div>
+    ${bandeauEntrant(l)}
     ${['devis','nego'].includes(l.stage)?htmlSuiviLead(l):''}
     <div class="sec-lbl" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between">Coordonnées<span style="font-size:11px;text-transform:none;letter-spacing:0;font-weight:500;display:flex;align-items:center;color:var(--gris)">Tout copier${btnCopie(texteFicheLead(l),'Copier toute la fiche')}</span></div>
     <div class="tbl-wrap"><table><tbody>
@@ -4177,7 +4186,7 @@ function nrEnregistrer(){
     const civ=val('nr-civ'),prenom=val('nr-prenom').trim().split(/\s+/).filter(Boolean).map(x=>x.split('-').map(majInit).join('-')).join(' '),nomF=nomPropre(val('nr-nomf'));
     l={id:SEQ.lead++,stage:'nouveau',createdAt:todayISO(),lat:null,lng:null,civ,prenom,nomF,nom:nomAffiche(civ,prenom,nomF),typeClient:'',entreprise:null,
       tel:val('nr-tel').trim(),email:'',adresse:val('nr-adresse').trim(),cp:val('nr-cp').trim(),ville:val('nr-ville').trim(),
-      prestation:(PRESTATIONS[0]||{}).key||'',montant:0,source:'',commercialId:com,commercialId2:null,notes:''};
+      prestation:'',montant:0,source:'',commercialId:com,commercialId2:null,notes:''};
     const pos=coordsAdresse('nr');if(pos)Object.assign(l,pos);
     LEADS.push(l);logAct('Nouveau prospect créé (agenda)',l.nom);
   }
@@ -5538,7 +5547,7 @@ function carteEnFond(){
 async function exportData(){
   toast('Préparation de la sauvegarde…','⏳');
   let carte=null;try{const w=await carteEnFond();if(w)carte=w.exportPourPlateforme();}catch(e){console.warn(e);}
-  const json=JSON.stringify({app:'sublime-toit',TEAM,LEADS,RDVS,CHANTIERS,CHARGES,ENCAISSEMENTS,PILOTAGE,JOURNAL,STAGES,DASH,SUPPR,MAJ_GLOBAL,MIGR,v:3,carte,sauveLe:new Date().toISOString()});
+  const json=JSON.stringify({app:'sublime-toit',TEAM,LEADS,RDVS,CHANTIERS,CHARGES,ENCAISSEMENTS,ENTRANTS,PILOTAGE,JOURNAL,STAGES,DASH,SUPPR,MAJ_GLOBAL,MIGR,v:3,carte,sauveLe:new Date().toISOString()});
   const m=session&&teamMember(session.id);
   const nom=nomFichier('sublime-toit-sauvegarde-'+(m?m.name.split(' ')[0]:'')+'-'+todayISO(),'json');
   await donnerFichier(new Blob([json],{type:'application/json'}),nom,'Sauvegarde Sublime Toit');
@@ -5623,7 +5632,7 @@ function oublierServeurConnecte(){
 }
 function viderDonnees(){
   confirmModal('Vider les données',`Supprimer ${LEADS.length} prospect(s), ${RDVS.length} rendez-vous et ${CHANTIERS.length} chantier(s) sur cet appareil ? L’équipe, les étapes et la carte sont conservées. Pensez à sauvegarder avant si vous aviez saisi de vraies données.`,()=>{
-    LEADS=[];RDVS=[];CHANTIERS=[];CHARGES=[];ENCAISSEMENTS=[];JOURNAL=[];
+    LEADS=[];RDVS=[];CHANTIERS=[];CHARGES=[];ENCAISSEMENTS=[];JOURNAL=[];ENTRANTS=[];
     SUPPR=[];MAJ_GLOBAL={};oublierEmpreintes();suivreChangements(false);
     try{localStorage.setItem(STORE_KEY+'_demoVidee','1');}catch(e){}
     logAct('Données de démonstration supprimées','');saveStore();majBoutonSauvegarde();
@@ -5640,7 +5649,7 @@ function importData(input){
     confirmModal('Importer la sauvegarde','Remplacer les données actuelles par celles du fichier « '+file.name+' » ? Pensez à exporter une sauvegarde avant si besoin.',()=>{
       try{
         TEAM=d.TEAM||[];LEADS=d.LEADS||[];RDVS=d.RDVS||[];CHANTIERS=d.CHANTIERS||[];
-        CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];
+        CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];ENTRANTS=d.ENTRANTS||[];
         if(Array.isArray(d.STAGES)&&d.STAGES.length)STAGES=d.STAGES;
         if(d.PILOTAGE&&typeof d.PILOTAGE==='object')PILOTAGE=d.PILOTAGE; else PILOTAGE={};
         if(d.DASH&&typeof d.DASH==='object')DASH=d.DASH;
@@ -5895,6 +5904,244 @@ function relancerSms(id){
   setTimeout(majJournee,400);
 }
 function relanceFaite(id){noterRelance(id,'appel');majJournee();toast('Relance notée : prochain rappel dans '+RELANCE_JOURS+' jours.','✓');}
+/* ═══════════ LEADS ENTRANTS ═══════════
+   ENTRANTS = [{id, recu, source, civ, prenom, nomF, nom, tel, email, adresse, cp, ville, lat, lng, message,
+                statut:'a_traiter'|'attribue'|'ecarte', attribueA, attribueLe, leadId, premierAppel, motif, ecarteLe, par}]
+   Délai : premier appel au plus tard 2 h ouvrées après l'arrivée (lundi–samedi, 8 h–19 h).
+   La direction attribue (ce qui crée la fiche prospect chez le commercial) ; le commercial note son premier appel. */
+const SOURCES_ENTRANTS=['site','facebook','instagram','appel','mail','autre'];
+const MOTIFS_ECART=['Doublon','Hors zone','Spam / faux numéro','Pas intéressé','Autre'];
+const ENT_DELAI=120,ENT_H0=8,ENT_H1=19;   /* minutes ouvrées, plage horaire */
+const ouvre=d=>d.getDay()!==0;            /* dimanche fermé */
+function echeanceEntrant(recu){
+  let d=new Date(recu),reste=ENT_DELAI;if(isNaN(d))return null;
+  for(let i=0;i<20&&reste>0;i++){
+    const debut=new Date(d),fin=new Date(d);debut.setHours(ENT_H0,0,0,0);fin.setHours(ENT_H1,0,0,0);
+    if(!ouvre(d)||d>=fin){d=new Date(d);d.setDate(d.getDate()+1);d.setHours(ENT_H0,0,0,0);continue;}
+    if(d<debut)d=debut;
+    const dispo=(fin-d)/6e4;
+    if(dispo>=reste)return new Date(+d+reste*6e4);
+    reste-=dispo;d=new Date(fin);
+  }
+  return d;
+}
+function etatDelai(recu,fait){
+  const ech=echeanceEntrant(recu),ref=fait?new Date(fait):new Date();
+  if(!ech)return {cls:'chip-gris',txt:''};
+  const m=Math.round((ech-ref)/6e4);
+  if(fait)return m>=0?{cls:'chip-vert',txt:'Rappelé à temps',m}:{cls:'chip-rouge',txt:`Rappelé avec ${dureeTxt_(-m)} de retard`,m};
+  if(m<0)return {cls:'chip-rouge',txt:`En retard de ${dureeTxt_(-m)}`,m};
+  if(m<=30)return {cls:'chip-ambre',txt:`Plus que ${dureeTxt_(m)}`,m};
+  return {cls:'chip-vert',txt:`À rappeler avant ${hTxt(ech)}${agIso(ech)!==todayISO()?' ('+ech.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'})+')':''}`,m};
+}
+const entATraiter=()=>ENTRANTS.filter(e=>e.statut==='a_traiter').sort((a,b)=>String(a.recu).localeCompare(String(b.recu)));
+const leadsArappeler=()=>myLeads().filter(l=>l.entrant&&!l.premierAppel&&!l.anonymise&&!stage(l.stage).lost);
+function majPastilles(){
+  if(!session)return;
+  const set=(id,n)=>{const e=document.querySelector(`[data-pastille="${id}"]`);if(e)e.textContent=n?String(n):'';};
+  if(session.role==='direction')set('entrants',entATraiter().length);
+  set('dashboard',leadsArappeler().length);
+}
+function connuAilleurs(e){
+  const t=String(e.tel||'').replace(/\D/g,'').slice(-9),m=String(e.email||'').trim().toLowerCase();
+  const memeTel=x=>t.length===9&&String(x.tel||'').replace(/\D/g,'').slice(-9)===t,memeMail=x=>m&&String(x.email||'').trim().toLowerCase()===m;
+  const l=LEADS.find(x=>!x.anonymise&&(memeTel(x)||memeMail(x)));
+  if(l)return {type:'lead',l};
+  const x=ENTRANTS.find(y=>y.id!==e.id&&y.statut!=='ecarte'&&(memeTel(y)||memeMail(y)));
+  return x?{type:'entrant',x}:null;
+}
+/* Alertes : nouveau lead entrant (direction) ou lead attribué (commercial) depuis la dernière fois */
+function alerterNouveaux(){
+  if(!session)return;
+  const cle=STORE_KEY+'_vus_'+session.id;let vus;try{vus=new Set(JSON.parse(localStorage.getItem(cle)||'[]'));}catch(e){vus=new Set();}
+  const premiere=!localStorage.getItem(cle),nouveaux=[];
+  if(session.role==='direction')for(const e of entATraiter())if(!vus.has('e'+e.id)){vus.add('e'+e.id);nouveaux.push(`📥 Nouveau lead (${srcLabel(e.source)}) : ${e.nom}`);}
+  for(const l of leadsArappeler())if(!vus.has('l'+l.id)){vus.add('l'+l.id);if(l.entrant&&ENTRANTS.find(x=>x.id===l.entrant.id&&x.attribueA===session.id&&x.par!==session.id))nouveaux.push(`📞 Lead attribué : ${l.nom}, à rappeler sous 2 h`);}
+  try{localStorage.setItem(cle,JSON.stringify([...vus].slice(-500)));}catch(e){}
+  if(premiere)return;                      /* premier passage sur cet appareil : pas d'avalanche */
+  for(const t of nouveaux.slice(0,3)){
+    toast(t,'🔔');
+    try{if('Notification' in window&&Notification.permission==='granted')new Notification('Sublime Toit',{body:t,tag:t});}catch(e){}
+  }
+}
+function demanderNotifs(){
+  if(!('Notification' in window)){toast('Ce navigateur ne gère pas les notifications.','⚠️');return;}
+  Notification.requestPermission().then(p=>{toast(p==='granted'?'Alertes activées sur cet appareil.':'Alertes refusées par le navigateur.',p==='granted'?'🔔':'⚠️');rafraichirVue();});
+}
+
+let _entOnglet='traiter';
+VIEWS.entrants=function(){
+  if(session.role!=='direction')return `<div class="empty"><b>Réservé à la direction</b></div>`;
+  const n={traiter:entATraiter().length,attribues:ENTRANTS.filter(e=>e.statut==='attribue').length,ecartes:ENTRANTS.filter(e=>e.statut==='ecarte').length};
+  const onglets=[['traiter',`À traiter (${n.traiter})`],['attribues',`Attribués (${n.attribues})`],['ecartes',`Écartés (${n.ecartes})`],['stats','Statistiques']];
+  const notif='Notification' in window&&Notification.permission==='default';
+  return `<div class="ag-barre" style="position:static">
+      <div class="seg">${onglets.map(([k,t])=>`<button class="${_entOnglet===k?'on':''}" onclick="_entOnglet='${k}';go('entrants')">${t}</button>`).join('')}</div>
+      <div class="ag-nav">${notif?`<button class="btn btn-outline btn-sm" onclick="demanderNotifs()">🔔 Activer les alertes</button>`:''}<button class="btn btn-primary btn-sm" onclick="openEntrantForm()">+ Saisir un lead</button></div>
+    </div>
+    <div id="ent-corps">${_entOnglet==='stats'?htmlStatsEntrants():_entOnglet==='attribues'?htmlEntAttribues():_entOnglet==='ecartes'?htmlEntEcartes():htmlEntATraiter()}</div>`;
+};
+VIEW_AFTER.entrants=function(){clearInterval(window._entTimer);window._entTimer=setInterval(()=>{if(currentView()==='entrants'&&_entOnglet==='traiter'&&!document.getElementById('modal-bd').classList.contains('open'))go('entrants');else if(currentView()!=='entrants')clearInterval(window._entTimer);},60000);};
+function telLien(tel){const t=String(tel||'').replace(/[^+\d]/g,'');return t?`<a class="btn btn-outline btn-sm" href="tel:${esc(t)}">📞 Appeler</a>`:'';}
+function htmlEntATraiter(){
+  const L=entATraiter();
+  if(!L.length)return `<div class="empty"><div class="em-ic">${icon('entrants',40)}</div><b>Aucun lead à traiter</b><p>Les demandes du site, de Facebook/Instagram et les appels saisis apparaîtront ici.</p></div>`;
+  return L.map(e=>{
+    const d=etatDelai(e.recu),dbl=connuAilleurs(e),recu=new Date(e.recu);
+    return `<div class="card ent-carte" style="margin-bottom:12px;border-left:4px solid ${d.cls==='chip-rouge'?'var(--rouge)':d.cls==='chip-ambre'?'var(--ambre)':'var(--vert,#4CA234)'}"><div class="card-bd">
+      <div class="flex" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="flex gap" style="align-items:center;flex-wrap:wrap"><span class="chip chip-bleu">${esc(srcLabel(e.source))}</span><span class="t-sub">Reçu ${recu.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})} à ${hTxt(recu)}</span></div>
+        <span class="chip ${d.cls}">⏱ ${esc(d.txt)}</span></div>
+      <div class="t-main" style="font-size:15.5px;margin-top:8px">${esc(e.nom||'Sans nom')}</div>
+      <div class="t-sub">${esc([e.tel,e.email,[e.adresse,e.cp,e.ville].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</div>
+      ${dbl?`<div style="margin-top:6px"><span class="chip chip-ambre">⚠️ Déjà connu : ${dbl.type==='lead'?`prospect « ${esc(dbl.l.nom)} » (${esc(leadComNames(dbl.l))})`:`autre lead entrant « ${esc(dbl.x.nom)} »`}</span></div>`:''}
+      ${e.message?`<div class="ent-msg">${esc(e.message)}</div>`:''}
+      <div class="flex gap" style="flex-wrap:wrap;margin-top:10px">${telLien(e.tel)}
+        <button class="btn btn-primary btn-sm" onclick="openAttribuer(${e.id})">Attribuer à…</button>
+        ${vendeurs().some(v=>v.id===session.id)?`<button class="btn btn-outline btn-sm" onclick="attribuerEntrant(${e.id},'${session.id}')">Transformer en prospect (moi)</button>`:''}
+        <button class="btn btn-ghost btn-sm" onclick="openEcarter(${e.id})">Écarter</button>
+        <button class="btn btn-ghost btn-sm" onclick="openEntrantForm(${e.id})">Modifier</button></div>
+    </div></div>`;}).join('');
+}
+function htmlEntAttribues(){
+  const L=ENTRANTS.filter(e=>e.statut==='attribue').sort((a,b)=>String(b.attribueLe).localeCompare(String(a.attribueLe))).slice(0,100);
+  if(!L.length)return emptyMini('Aucun lead attribué pour l’instant.');
+  return `<div class="card"><div class="card-bd flush"><table class="tbl"><thead><tr><th>Lead</th><th>Source</th><th>Attribué à</th><th>Premier appel</th></tr></thead><tbody>${L.map(e=>{
+    const l=LEADS.find(x=>x.id===e.leadId),fait=(l&&l.premierAppel)||e.premierAppel,d=etatDelai(e.recu,fait),m=teamMember(e.attribueA);
+    return `<tr ${l?`onclick="openLeadDetail(${l.id})" style="cursor:pointer"`:''}><td><div class="t-main">${esc(e.nom)}</div><div class="t-sub">reçu le ${fmtDateTime(e.recu)}</div></td><td>${esc(srcLabel(e.source))}</td>
+      <td>${esc(m?m.name:'—')}<div class="t-sub">${e.attribueLe?fmtDateTime(e.attribueLe):''}</div></td><td><span class="chip ${d.cls}">${esc(fait?d.txt:'⏱ '+d.txt)}</span></td></tr>`;}).join('')}</tbody></table></div></div>`;
+}
+function htmlEntEcartes(){
+  const L=ENTRANTS.filter(e=>e.statut==='ecarte').sort((a,b)=>String(b.ecarteLe).localeCompare(String(a.ecarteLe))).slice(0,100);
+  if(!L.length)return emptyMini('Aucun lead écarté.');
+  return `<div class="card"><div class="card-bd flush"><table class="tbl"><thead><tr><th>Lead</th><th>Source</th><th>Motif</th><th></th></tr></thead><tbody>${L.map(e=>`<tr>
+    <td><div class="t-main">${esc(e.nom)}</div><div class="t-sub">reçu le ${fmtDateTime(e.recu)}</div></td><td>${esc(srcLabel(e.source))}</td>
+    <td>${esc(e.motif||'')}<div class="t-sub">${e.ecarteLe?fmtDateTime(e.ecarteLe):''}</div></td>
+    <td class="right"><button class="btn btn-outline btn-sm" onclick="retablirEntrant(${e.id})">Remettre à traiter</button></td></tr>`).join('')}</tbody></table></div></div>`;
+}
+let _entPeriode=90;
+function htmlStatsEntrants(){
+  const depuis=new Date(Date.now()-_entPeriode*864e5).toISOString();
+  const L=ENTRANTS.filter(e=>String(e.recu)>=depuis);
+  const ordre=st=>STAGES.findIndex(x=>x.key===st);
+  const r1Ok=l=>l&&(RDVS.some(r=>r.leadId===l.id&&r.type==='R1')||ordre(l.stage)>ordre('r1_plan'));
+  const lignes=[...new Set([...SOURCES_ENTRANTS,...L.map(e=>e.source)])].map(src=>{
+    const E=L.filter(e=>e.source===src),A=E.filter(e=>e.statut==='attribue'),Ls=A.map(e=>LEADS.find(x=>x.id===e.leadId)).filter(Boolean);
+    const appels=A.map(e=>{const l=LEADS.find(x=>x.id===e.leadId);const f=(l&&l.premierAppel)||e.premierAppel;return f?{e,f}:null;}).filter(Boolean);
+    const delais=appels.map(({e,f})=>(new Date(f)-new Date(e.recu))/6e4).filter(x=>x>=0);
+    const aTemps=appels.filter(({e,f})=>etatDelai(e.recu,f).m>=0).length;
+    return {src,n:E.length,ec:E.filter(e=>e.statut==='ecarte').length,at:A.length,r1:Ls.filter(r1Ok).length,ve:Ls.filter(l=>stage(l.stage).won).length,
+      del:delais.length?Math.round(delais.reduce((a,b)=>a+b,0)/delais.length):null,pct:appels.length?Math.round(aTemps*100/appels.length):null};
+  }).filter(x=>x.n);
+  const tot=lignes.reduce((t,x)=>({n:t.n+x.n,ec:t.ec+x.ec,at:t.at+x.at,r1:t.r1+x.r1,ve:t.ve+x.ve}),{n:0,ec:0,at:0,r1:0,ve:0});
+  const pc=(a,b)=>b?Math.round(a*100/b)+' %':'—';
+  return `<div class="flex gap" style="margin-bottom:12px;flex-wrap:wrap">${[[30,'30 jours'],[90,'3 mois'],[365,'12 mois']].map(([k,t])=>`<button class="btn btn-sm ${_entPeriode===k?'btn-primary':'btn-outline'}" onclick="_entPeriode=${k};go('entrants')">${t}</button>`).join('')}</div>
+    ${lignes.length?`<div class="card"><div class="card-bd flush" style="overflow-x:auto"><table class="tbl"><thead><tr><th>Source</th><th class="right">Reçus</th><th class="right">Écartés</th><th class="right">Attribués</th><th class="right">R1 obtenus</th><th class="right">Ventes</th><th class="right">Délai moyen<br>1er appel</th><th class="right">Rappelés<br>sous 2 h</th></tr></thead><tbody>
+      ${lignes.map(x=>`<tr><td class="t-main">${esc(srcLabel(x.src))}</td><td class="right">${x.n}</td><td class="right">${x.ec}</td><td class="right">${x.at}</td><td class="right">${x.r1} <span class="t-sub">${pc(x.r1,x.at)}</span></td><td class="right">${x.ve} <span class="t-sub">${pc(x.ve,x.at)}</span></td><td class="right">${x.del==null?'—':dureeTxt_(x.del)}</td><td class="right">${x.pct==null?'—':x.pct+' %'}</td></tr>`).join('')}
+      <tr style="font-weight:700"><td>Total</td><td class="right">${tot.n}</td><td class="right">${tot.ec}</td><td class="right">${tot.at}</td><td class="right">${tot.r1} <span class="t-sub">${pc(tot.r1,tot.at)}</span></td><td class="right">${tot.ve} <span class="t-sub">${pc(tot.ve,tot.at)}</span></td><td></td><td></td></tr>
+      </tbody></table></div></div>`:emptyMini('Aucun lead entrant sur la période.')}
+    <p class="muted" style="font-size:12px;margin-top:8px">Délai mesuré entre l’arrivée du lead et le premier appel noté par le commercial (2 h ouvrées : lundi–samedi, 8 h–19 h).</p>`;
+}
+/* Saisie / modification */
+function openEntrantForm(id){
+  const e=id?ENTRANTS.find(x=>x.id===id):null,maint=new Date(),loc=d=>new Date(+d-d.getTimezoneOffset()*6e4).toISOString().slice(0,16);
+  openModal(e?'Modifier le lead entrant':'Saisir un lead entrant','Appel, e-mail, formulaire…',`
+    <div class="form-row">
+      <div class="field"><label>Source</label><select id="en-src">${SOURCES_ENTRANTS.map(k=>`<option value="${k}" ${(e?e.source:'appel')===k?'selected':''}>${esc(srcLabel(k))}</option>`).join('')}</select></div>
+      <div class="field"><label>Reçu le</label><input id="en-recu" type="datetime-local" value="${esc(loc(e?new Date(e.recu):maint))}"></div>
+    </div>
+    <div class="form-row">
+      <div class="field" style="max-width:120px"><label>Civilité</label><select id="en-civ"><option value="">—</option>${CIVILITES.map(c=>`<option ${e&&e.civ===c[0]?'selected':''}>${c[0]}</option>`).join('')}</select></div>
+      <div class="field"><label>Prénom</label><input id="en-prenom" value="${esc(e?e.prenom||'':'')}" autocapitalize="words"></div>
+      <div class="field"><label>Nom *</label><input id="en-nomf" value="${esc(e?e.nomF||e.nom||'':'')}" autocapitalize="words"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Téléphone</label><input id="en-tel" type="tel" value="${esc(e?e.tel||'':'')}"></div>
+      <div class="field"><label>E-mail</label><input id="en-email" type="email" value="${esc(e?e.email||'':'')}"></div>
+    </div>
+    <div class="field"><label>Adresse du chantier</label><input id="en-adresse" value="${esc(e?e.adresse||'':'')}" placeholder="Commencez à taper l’adresse…"></div>
+    <div class="form-row"><div class="field"><label>Code postal</label><input id="en-cp" value="${esc(e?e.cp||'':'')}"></div><div class="field"><label>Ville</label><input id="en-ville" value="${esc(e?e.ville||'':'')}"></div></div>
+    <div class="field"><label>Message / demande</label><textarea id="en-msg" rows="4" placeholder="Ce que demande le client…">${esc(e?e.message||'':'')}</textarea></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="enregistrerEntrant(${e?e.id:'null'})">${e?'Enregistrer':'Ajouter'}</button>`);
+  brancherAdresse('en');
+}
+function enregistrerEntrant(id){
+  if(!val('en-nomf').trim()&&!val('en-tel').trim()){toast('Indiquez au moins un nom ou un téléphone.','⚠️');return;}
+  const civ=val('en-civ'),prenom=val('en-prenom').trim().split(/\s+/).filter(Boolean).map(x=>x.split('-').map(majInit).join('-')).join(' '),nomF=nomPropre(val('en-nomf'));
+  const recu=new Date(val('en-recu'));
+  const d={source:val('en-src'),recu:(isNaN(recu)?new Date():recu).toISOString(),civ,prenom,nomF,nom:nomAffiche(civ,prenom,nomF)||val('en-tel').trim(),
+    tel:val('en-tel').trim(),email:val('en-email').trim(),adresse:val('en-adresse').trim(),cp:val('en-cp').trim(),ville:val('en-ville').trim(),message:val('en-msg').trim()};
+  const pos=coordsAdresse('en');if(pos)Object.assign(d,pos);
+  if(id){Object.assign(ENTRANTS.find(x=>x.id===id),d);}
+  else{ENTRANTS.push(Object.assign({id:SEQ.entrant++,statut:'a_traiter',par:session.id},d));logAct('Lead entrant saisi',d.nom);}
+  saveStore();closeModal();toast(id?'Lead modifié.':'Lead ajouté à la liste « À traiter ».','📥');_entOnglet='traiter';go('entrants');
+}
+function openAttribuer(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  openModal('Attribuer le lead',esc(e.nom),`
+    <div class="field"><label>Commercial</label><select id="at-com">${vendeurs().map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+    <p class="muted" style="font-size:12.5px">La fiche prospect est créée chez ce commercial, avec le message du client. Il est alerté et doit l’appeler ${(()=>{const d=etatDelai(e.recu);return d.m<0?'au plus vite (délai dépassé)':'avant '+hTxt(echeanceEntrant(e.recu));})()}.</p>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="attribuerEntrant(${id},val('at-com'))">Attribuer</button>`);
+}
+function attribuerEntrant(id,com){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e||!com)return;
+  const ech=echeanceEntrant(e.recu);
+  const l={id:SEQ.lead++,stage:'nouveau',createdAt:todayISO(),civ:e.civ||'',prenom:e.prenom||'',nomF:e.nomF||'',nom:e.nom,typeClient:'',entreprise:null,
+    tel:e.tel||'',email:e.email||'',adresse:e.adresse||'',cp:e.cp||'',ville:e.ville||'',lat:e.lat||null,lng:e.lng||null,
+    prestation:'',montant:0,source:e.source==='instagram'?'instagram':e.source,commercialId:com,commercialId2:null,
+    notes:e.message?`Demande (${srcLabel(e.source)}, ${fmtDateTime(e.recu)}) :\n${e.message}`:'',entrant:{id:e.id,recu:e.recu,echeance:ech?ech.toISOString():''}};
+  LEADS.push(l);
+  Object.assign(e,{statut:'attribue',attribueA:com,attribueLe:new Date().toISOString(),leadId:l.id});
+  const m=teamMember(com);logAct(`Lead entrant attribué à ${m?m.name:com}`,l.nom);
+  saveStore();closeModal();toast(`Attribué à ${m?m.name.split(' ')[0]:'—'} : la fiche prospect est créée.`,'✓');
+  if(synchroActive())synchroniser();
+  go('entrants');
+}
+function openEcarter(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  openModal('Écarter le lead',esc(e.nom),`
+    <div class="field"><label>Motif</label><select id="ec-motif">${MOTIFS_ECART.map(m=>`<option>${m}</option>`).join('')}</select></div>
+    <div class="field"><label>Précision</label><input id="ec-prec" placeholder="facultatif"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-danger" onclick="ecarterEntrant(${id})">Écarter</button>`);
+}
+function ecarterEntrant(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  Object.assign(e,{statut:'ecarte',motif:[val('ec-motif'),val('ec-prec').trim()].filter(Boolean).join(' – '),ecarteLe:new Date().toISOString()});
+  logAct('Lead entrant écarté ('+val('ec-motif')+')',e.nom);saveStore();closeModal();toast('Lead écarté.','🗂️');go('entrants');
+}
+function retablirEntrant(id){const e=ENTRANTS.find(x=>x.id===id);if(!e)return;e.statut='a_traiter';delete e.motif;delete e.ecarteLe;saveStore();toast('Lead remis à traiter.','↩️');go('entrants');}
+/* Commercial : premier appel */
+function premierAppelFait(leadId){
+  const l=LEADS.find(x=>x.id===leadId);if(!l||l.premierAppel)return;
+  const q=new Date().toISOString();l.premierAppel=q;
+  const e=l.entrant&&ENTRANTS.find(x=>x.id===l.entrant.id);if(e)e.premierAppel=q;
+  (l.commentaires=l.commentaires||[]).push({id:'c'+Date.now().toString(36),le:q,par:session.id,texte:'Premier appel (lead entrant).'});
+  if(l.stage==='nouveau')l.stage='contact';
+  const d=etatDelai(l.entrant.recu,q);logAct('Premier appel – lead entrant',l.nom);
+  saveStore();toast(d.m>=0?'Bravo, rappelé dans les temps !':'Premier appel noté.','📞');
+  if(_leadOuvert===leadId&&document.getElementById('modal-bd').classList.contains('open'))openLeadDetail(leadId);else rafraichirVue();
+  majPastilles();
+}
+function htmlLeadsArappeler(){
+  const L=leadsArappeler().sort((a,b)=>String(a.entrant.recu).localeCompare(String(b.entrant.recu)));if(!L.length)return'';
+  return `<div class="sec-lbl" style="margin-top:18px;color:var(--rouge)">Leads entrants à rappeler (${L.length})</div>${L.map(l=>{
+    const d=etatDelai(l.entrant.recu),tel=String(l.tel||'').replace(/[^+\d]/g,'');
+    return `<div class="rl-item" style="border-left:3px solid ${d.cls==='chip-rouge'?'var(--rouge)':d.cls==='chip-ambre'?'var(--ambre)':'var(--vert,#4CA234)'};padding-left:10px">
+      <div class="t-main" style="cursor:pointer" onclick="openLeadDetail(${l.id})">${esc(l.nom)}</div>
+      <div class="t-sub">${esc(srcLabel(l.source))}${l.ville?' · '+esc(l.ville):''}</div>
+      <div style="margin-top:4px"><span class="chip ${d.cls}">⏱ ${esc(d.txt)}</span></div>
+      <div class="flex gap" style="flex-wrap:wrap;margin-top:8px">${tel?`<a class="btn btn-primary btn-sm" href="tel:${esc(tel)}">📞 Appeler</a>`:''}
+        <button class="btn btn-outline btn-sm" onclick="premierAppelFait(${l.id})">✓ Appelé</button>
+        <button class="btn btn-ghost btn-sm" onclick="openLeadDetail(${l.id})">Fiche</button></div></div>`;}).join('')}`;
+}
+function bandeauEntrant(l){
+  if(!l.entrant)return'';
+  const fait=l.premierAppel,d=etatDelai(l.entrant.recu,fait);
+  return `<div style="background:${fait?'var(--bleu-pale)':d.cls==='chip-rouge'?'#FDECEA':'#FFF6E5'};border-radius:var(--r-s);padding:10px 12px;margin:10px 0;display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap">
+    <div style="font-size:13px">📥 <b>Lead entrant</b> (${esc(srcLabel(l.source))}) reçu le ${fmtDateTime(l.entrant.recu)}<br><span class="chip ${d.cls}" style="margin-top:4px">${esc(fait?d.txt+' ('+fmtDateTime(fait)+')':'⏱ '+d.txt)}</span></div>
+    ${fait?'':`<button class="btn btn-primary btn-sm" onclick="premierAppelFait(${l.id})">✓ Premier appel fait</button>`}</div>`;
+}
+
 /* ─────────── Suivi des échanges (commentaires datés + rappel) ───────────
    l.commentaires = [{id, le, par, texte, rappel:'AAAA-MM-JJ'?, rappelFait?, supprime?}]
    Fusion entre appareils : union par id (un commentaire supprimé reste marqué « supprime »). */
@@ -6017,7 +6264,7 @@ function htmlJourneePf(){
           ${(ld.devis||[]).length?`<button class="btn btn-outline btn-sm" onclick="ouvrirDevisPdf(${ld.id})">Devis PDF</button>`:''}
         </div></div></div>`;
   }).join('');
-  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?'':htmlRappels()+htmlRelances()}`,
+  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?'':htmlLeadsArappeler()+htmlRappels()+htmlRelances()}`,
     `<button class="btn btn-outline btn-sm" onclick="go('agenda')">Agenda</button>`);
 }
 
