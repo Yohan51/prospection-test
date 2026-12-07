@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.9.0'
+VERSION = '1.10.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -321,6 +321,39 @@ def agenda_ics(c, equipe):
         lignes.append('END:VEVENT')
     lignes.append('END:VCALENDAR')
     return ('\r\n'.join(ics_plier(l) for l in lignes) + '\r\n').encode('utf-8')
+
+
+# ── Suivi RH (direction seulement) ───────────────────────
+# Trames et comptes rendus d'entretiens individuels. Fichier à part, lisible par le seul compte du Pi (chmod 600),
+# jamais mis dans l'état synchronisé : seuls les comptes « direction » le lisent ou l'écrivent, par /pf/rh.
+RH = os.path.join(DATA, 'rh.json')
+_verrou_rh = threading.Lock()
+MAX_RH = 3 * 1024 * 1024
+
+
+def lire_rh():
+    try:
+        with open(RH, encoding='utf-8') as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    return {'trames': d.get('trames') or [], 'entretiens': d.get('entretiens') or []}
+
+
+def fusion_rh(a, b):
+    """Union par identifiant ; à identifiant égal, la version la plus récente (maj) l'emporte. Une suppression est
+    une fiche marquée « supprime » : elle reste, pour que les autres appareils l'apprennent."""
+    out = {}
+    for col in ('trames', 'entretiens'):
+        m = {}
+        for r in list(a.get(col) or []) + list(b.get(col) or []):
+            if not isinstance(r, dict) or not re.match(r'^[\w-]{1,40}$', str(r.get('id', ''))):
+                continue
+            x = m.get(r['id'])
+            if not x or (r.get('maj') or 0) > (x.get('maj') or 0):
+                m[r['id']] = r
+        out[col] = sorted(m.values(), key=lambda r: str(r.get('id')))
+    return out
 
 
 # ── Agendas perso (iCloud, Google, Outlook…) ─────────────
@@ -842,6 +875,11 @@ class Gestion(BaseHTTPRequestHandler):
                 return self.repondre(400, {'erreur': 'Période invalide'})
             evts, erreurs = evenements_perso(c, d, f, params.get('forcer') == '1')
             return self.repondre(200, {'evenements': evts, 'erreurs': erreurs})
+        if parts == ['pf', 'rh']:
+            if c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Réservé à la direction'})
+            with _verrou_rh:
+                return self.repondre(200, lire_rh())
         if parts == ['pf', 'agenda', 'lien']:
             return self.repondre(200, {'chemin': '/pf/agenda/%s-%s.ics' % (c['id'], jeton(c['id'])), 'direction': c.get('role') == 'direction'})
         if parts[:3] == ['pf', 'sms', 'md']:
@@ -940,6 +978,22 @@ class Gestion(BaseHTTPRequestHandler):
                 self.rfile.read(n)
             noter_envoye(parts[3], c['id'])
             return self.repondre(200, {'ok': True})
+        if parts == ['pf', 'rh']:
+            if c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Réservé à la direction'})
+            corps = self.lire_corps(MAX_RH)
+            if corps is None:
+                return
+            try:
+                recu = json.loads(corps or b'{}')
+                assert isinstance(recu, dict)
+            except (ValueError, AssertionError):
+                return self.repondre(400, {'erreur': 'Données RH illisibles'})
+            with _verrou_rh:
+                d = fusion_rh(lire_rh(), recu)
+                ecrire(RH, json.dumps(d, ensure_ascii=False).encode('utf-8'))
+                os.chmod(RH, 0o600)
+            return self.repondre(200, d)
         if parts[:2] == ['pf', 'google']:
             corps = b''
             n = int(self.headers.get('Content-Length') or 0)

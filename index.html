@@ -115,11 +115,11 @@ a{color:inherit;text-decoration:none;}
 /* ── Formulaires ── */
 .field{margin-bottom:14px;}
 .field label{display:block;font-size:12px;font-weight:600;color:var(--ardoise);margin-bottom:5px;}
-.field input,.field select,.field textarea{
+.field input,.field select,.field textarea,.rh-l input,.rh-l select{
   width:100%;padding:10px 13px;border:1.5px solid var(--trait);border-radius:var(--r-s);
   background:var(--blanc);transition:border-color .16s, box-shadow .16s;outline:none;
 }
-.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--bleu);box-shadow:0 0 0 3px rgba(12,80,140,.1);}
+.rh-l input:focus,.rh-l select:focus,.field input:focus,.field select:focus,.field textarea:focus{border-color:var(--bleu);box-shadow:0 0 0 3px rgba(12,80,140,.1);}
 .field textarea{resize:vertical;min-height:70px;}
 
 /* ── Boutons (pilule, comme le site) ── */
@@ -831,6 +831,7 @@ const NAV={
     {id:'planning',  label:'Planning'},
     {cat:'Administration'},
     {id:'equipe',    label:'Équipe'},
+    {id:'rh',        label:'Suivi RH'},
     {id:'reglages',  label:'Réglages'},
   ],
   commercial:[
@@ -870,6 +871,7 @@ const SVG={
   report:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
   photo:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
   camera:'<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  rh:'<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M7.5 17.5c.8-2 2.5-3 4.5-3s3.7 1 4.5 3"/>',
   equipe:'<path d="M17 21v-2a4 4 0 0 0-3-3.87M9 21v-2a4 4 0 0 1 3-3.87"/><circle cx="9" cy="7" r="3.2"/><circle cx="16" cy="8" r="2.6"/>',
   reglages:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M4.6 7l2.2 1.3M17.2 15.7l2.2 1.3M4.6 17l2.2-1.3M17.2 8.3l2.2-1.3"/>',
   edit:'<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
@@ -5913,6 +5915,270 @@ function relancerSms(id){
   setTimeout(majJournee,400);
 }
 function relanceFaite(id){noterRelance(id,'appel');majJournee();toast('Relance notée : prochain rappel dans '+RELANCE_JOURS+' jours.','✓');}
+/* ═══════════ SUIVI RH (direction seulement) ═══════════
+   Trames d'entretien et comptes rendus. Données à part : jamais dans l'état synchronisé avec les autres comptes.
+   Stockées sur le Pi (/pf/rh, réservé à la direction) et en copie sur les appareils de la direction (clé « _rh »).
+   RH = {trames:[{id,nom,description,sections:[{titre,questions:[{id,libelle,type:'texte'|'note'|'ouinon'}]}],maj,supprime?}],
+         entretiens:[{id,salarieId,salarieNom,poste,date,trameId,trameNom,sections(copie de la trame),reponses:{qid:val},
+                      objectifs:[{texte,echeance}],comManager,comSalarie,prochain,statut:'brouillon'|'finalise',par,maj,supprime?}]} */
+const RH_CLE=STORE_KEY+'_rh';
+const RH_TYPES={texte:'Réponse libre',note:'Note de 1 à 5',ouinon:'Oui / Non'};
+const RH_NOTES=['','1 – Insuffisant','2 – À améliorer','3 – Conforme','4 – Très bien','5 – Excellent'];
+let RH={trames:[],entretiens:[]},RH_ETAT={charge:false,attente:false,erreur:'',onglet:'entretiens',filtre:''};
+const rhId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function rhTramesDefaut(){
+  const q=(libelle,type)=>({id:rhId('q'),libelle,type:type||'texte'}),t=Date.now();
+  return [
+    {id:'t-annuel',nom:'Entretien annuel d’évaluation',description:'Bilan de l’année écoulée et objectifs de l’année à venir.',maj:t,sections:[
+      {titre:'Bilan de l’année',questions:[q('Quels sont les faits marquants de l’année ?'),q('Quelles réussites retenez-vous ?'),q('Quelles difficultés avez-vous rencontrées ?')]},
+      {titre:'Évaluation',questions:[q('Qualité du travail','note'),q('Respect des consignes de sécurité','note'),q('Travail en équipe','note'),q('Relation client','note'),q('Ponctualité et assiduité','note')]},
+      {titre:'Objectifs de l’année passée',questions:[q('Les objectifs fixés l’an dernier sont-ils atteints ?','ouinon'),q('Commentaire sur les objectifs')]},
+      {titre:'Conditions de travail',questions:[q('Charge de travail et équilibre vie pro / vie perso'),q('Matériel, véhicule, équipements de protection : besoins ?')]},
+      {titre:'Perspectives',questions:[q('Souhaits d’évolution'),q('Besoins de formation')]}]},
+    {id:'t-pro',nom:'Entretien professionnel (tous les 2 ans)',description:'Obligatoire tous les 2 ans et au retour de certaines absences. Porte sur l’évolution professionnelle, pas sur l’évaluation du travail.',maj:t,sections:[
+      {titre:'Parcours',questions:[q('Postes occupés et missions actuelles'),q('Formations suivies depuis le dernier entretien'),q('Certifications ou habilitations obtenues (travail en hauteur, CACES…)')]},
+      {titre:'Projet professionnel',questions:[q('Quelles évolutions souhaitez-vous (poste, responsabilités, compétences) ?'),q('Souhaitez-vous une formation qualifiante ou une VAE ?','ouinon'),q('Formations souhaitées')]},
+      {titre:'Information',questions:[q('Le salarié a été informé de la VAE, du CPF et du conseil en évolution professionnelle','ouinon')]}]},
+  ];
+}
+function rhLireLocal(){try{const d=JSON.parse(localStorage.getItem(RH_CLE)||'null');if(d){RH={trames:d.trames||[],entretiens:d.entretiens||[]};RH_ETAT.attente=!!d.attente;}}catch(e){}}
+function rhEcrireLocal(){try{localStorage.setItem(RH_CLE,JSON.stringify({trames:RH.trames,entretiens:RH.entretiens,attente:RH_ETAT.attente}));}catch(e){toast('Mémoire de l’appareil pleine : suivi RH non enregistré ici.','⚠️');}}
+function rhFusion(a,b){
+  const out={};
+  for(const col of ['trames','entretiens']){const m=new Map();
+    for(const r of [...(a[col]||[]),...(b[col]||[])]){if(!r||!r.id)continue;const x=m.get(r.id);if(!x||(r.maj||0)>(x.maj||0))m.set(r.id,r);}
+    out[col]=[...m.values()];}
+  return out;
+}
+async function rhEnvoyer(){
+  if(!synchroActive())return;
+  try{
+    const r=await appelServeur('/pf/rh',{method:'PUT',body:JSON.stringify({trames:RH.trames,entretiens:RH.entretiens}),headers:{'Content-Type':'application/json'}});
+    RH=rhFusion(RH,await r.json());RH_ETAT.attente=false;RH_ETAT.erreur='';
+  }catch(e){RH_ETAT.attente=true;RH_ETAT.erreur=e.message;}
+  rhEcrireLocal();
+}
+async function rhCharger(){
+  rhLireLocal();
+  if(synchroActive()){
+    try{
+      const r=await appelServeur('/pf/rh');RH=rhFusion(RH,await r.json());RH_ETAT.erreur='';
+      if(RH_ETAT.attente)await rhEnvoyer();
+    }catch(e){RH_ETAT.erreur=e.message;}
+  }
+  if(!RH.trames.length){RH.trames=rhTramesDefaut();RH_ETAT.attente=true;rhEcrireLocal();rhEnvoyer();}
+  RH_ETAT.charge=true;rhEcrireLocal();
+}
+function rhEnregistrer(){rhEcrireLocal();RH_ETAT.attente=true;rhEcrireLocal();rhEnvoyer().then(()=>{if(currentView()==='rh'&&!document.getElementById('modal-bd').classList.contains('open'))go('rh');});}
+const rhTrames=()=>RH.trames.filter(t=>!t.supprime).sort((a,b)=>a.nom.localeCompare(b.nom));
+const rhEntretiens=()=>RH.entretiens.filter(e=>!e.supprime).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+function rhSalaries(){return TEAM.filter(t=>t.actif!==false).map(t=>({id:t.id,nom:t.name,poste:roleInfo(t.role).label}));}
+
+VIEWS.rh=function(){
+  if(session.role!=='direction')return `<div class="empty"><b>Réservé à la direction</b></div>`;
+  if(!RH_ETAT.charge)return `<div class="empty"><b>Chargement du suivi RH…</b></div>`;
+  const etat=RH_ETAT.attente?`<span class="chip chip-ambre" title="${esc(RH_ETAT.erreur)}">⏳ Pas encore enregistré sur le serveur${RH_ETAT.erreur?' ('+esc(RH_ETAT.erreur)+')':''}</span>`
+    :synchroActive()?`<span class="chip chip-vert">🔒 Enregistré sur le serveur, visible par la direction uniquement</span>`:`<span class="chip chip-gris">Enregistré sur cet appareil uniquement</span>`;
+  return `<div class="ag-barre" style="position:static">
+      <div class="seg"><button class="${RH_ETAT.onglet==='entretiens'?'on':''}" onclick="RH_ETAT.onglet='entretiens';go('rh')">Entretiens</button><button class="${RH_ETAT.onglet==='trames'?'on':''}" onclick="RH_ETAT.onglet='trames';go('rh')">Trames</button></div>
+      <div class="ag-nav">${RH_ETAT.onglet==='trames'?`<button class="btn btn-primary btn-sm" onclick="rhEditerTrame()">+ Nouvelle trame</button>`:`<button class="btn btn-primary btn-sm" onclick="rhNouvelEntretien()">+ Nouvel entretien</button>`}</div>
+    </div>
+    <div style="margin:0 0 12px">${etat}</div>
+    ${RH_ETAT.onglet==='trames'?rhHtmlTrames():rhHtmlEntretiens()}`;
+};
+VIEW_AFTER.rh=function(){if(!RH_ETAT.charge)rhCharger().then(()=>{if(currentView()==='rh')go('rh');});};
+
+function rhHtmlEntretiens(){
+  const L=rhEntretiens(),parSal=new Map();
+  for(const e of L){const k=e.salarieId||('nom:'+e.salarieNom);if(!parSal.has(k))parSal.set(k,[]);parSal.get(k).push(e);}
+  const sans=rhSalaries().filter(s=>!parSal.has(s.id));
+  const auj=todayISO();
+  const cartes=[...parSal.entries()].map(([k,E])=>{
+    const dern=E[0],prochain=E.map(e=>e.prochain).filter(Boolean).sort().pop(),dernPro=E.find(e=>e.trameId==='t-pro');
+    const proDu=dernPro?new Date(new Date(dernPro.date).setFullYear(new Date(dernPro.date).getFullYear()+2)).toISOString().slice(0,10):null;
+    return `<div class="card" style="margin-bottom:12px"><div class="card-bd">
+      <div class="flex" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+        <div><div class="t-main" style="font-size:15px">${esc(dern.salarieNom)}</div><div class="t-sub">${esc(dern.poste||'')}${dern.poste?' · ':''}${E.length} entretien${E.length>1?'s':''}</div></div>
+        <div class="flex gap" style="flex-wrap:wrap">
+          ${prochain?`<span class="chip ${prochain<auj?'chip-rouge':'chip-bleu'}">Prochain : ${fmtDate(prochain)}</span>`:''}
+          ${proDu?`<span class="chip ${proDu<auj?'chip-rouge':'chip-gris'}">Entretien pro. à refaire avant le ${fmtDate(proDu)}</span>`:`<span class="chip chip-ambre">Aucun entretien professionnel</span>`}
+        </div></div>
+      <table class="tbl" style="margin-top:8px"><tbody>${E.map(e=>`<tr style="cursor:pointer" onclick="rhOuvrirEntretien('${e.id}')">
+        <td style="width:110px">${fmtDate(e.date)}</td><td>${esc(e.trameNom)}</td>
+        <td class="right"><span class="chip ${e.statut==='finalise'?'chip-vert':'chip-ambre'}">${e.statut==='finalise'?'Finalisé':'Brouillon'}</span></td></tr>`).join('')}</tbody></table>
+    </div></div>`;}).join('');
+  return (cartes||'')+(sans.length?`<div class="sec-lbl" style="margin-top:6px">Sans entretien enregistré</div>
+    <div class="flex gap" style="flex-wrap:wrap">${sans.map(x=>`<button class="btn btn-outline btn-sm" onclick="rhNouvelEntretien('${x.id}')">+ ${esc(x.nom)}</button>`).join('')}</div>`:'')
+    +(!L.length&&!sans.length?emptyMini('Aucun entretien pour l’instant.'):'');
+}
+function rhHtmlTrames(){
+  const T=rhTrames();
+  if(!T.length)return emptyMini('Aucune trame. Créez-en une.');
+  return T.map(t=>{const n=t.sections.reduce((a,x)=>a+x.questions.length,0),u=rhEntretiens().filter(e=>e.trameId===t.id).length;
+    return `<div class="card" style="margin-bottom:12px"><div class="card-bd">
+      <div class="flex" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:flex-start">
+        <div style="flex:1;min-width:200px"><div class="t-main" style="font-size:15px">${esc(t.nom)}</div>
+          <div class="t-sub">${t.sections.length} partie${t.sections.length>1?'s':''} · ${n} question${n>1?'s':''}${u?` · utilisée ${u} fois`:''}</div>
+          ${t.description?`<div style="font-size:13px;margin-top:4px">${esc(t.description)}</div>`:''}</div>
+        <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="rhEditerTrame('${t.id}')">Modifier</button>
+          <button class="btn btn-ghost btn-sm" onclick="rhDupliquerTrame('${t.id}')">Dupliquer</button>
+          <button class="btn btn-ghost btn-sm" onclick="rhSupprimerTrame('${t.id}')">Supprimer</button></div></div>
+    </div></div>`;}).join('');
+}
+
+/* ── Éditeur de trame ── */
+let _rhTrame=null;
+function rhEditerTrame(id){
+  const t=id&&RH.trames.find(x=>x.id===id);
+  _rhTrame=t?JSON.parse(JSON.stringify(t)):{id:rhId('t'),nom:'',description:'',sections:[{titre:'',questions:[{id:rhId('q'),libelle:'',type:'texte'}]}]};
+  rhAfficherTrame(!!t);
+}
+function rhLireTrame(){
+  if(!_rhTrame||!document.getElementById('tr-nom'))return;
+  _rhTrame.nom=val('tr-nom').trim();_rhTrame.description=val('tr-desc').trim();
+  _rhTrame.sections.forEach((s,i)=>{s.titre=val('tr-s'+i).trim();s.questions.forEach((q,j)=>{q.libelle=val(`tr-q${i}-${j}`).trim();q.type=val(`tr-t${i}-${j}`)||'texte';});});
+}
+function rhAfficherTrame(existe){
+  const t=_rhTrame;
+  openModal(existe?'Modifier la trame':'Nouvelle trame','Les entretiens déjà faits gardent leurs questions d’origine.',`
+    <div class="field"><label>Nom de la trame *</label><input id="tr-nom" value="${esc(t.nom)}" placeholder="Ex. : Entretien de fin de période d’essai"></div>
+    <div class="field"><label>Description</label><input id="tr-desc" value="${esc(t.description||'')}" placeholder="facultatif"></div>
+    ${t.sections.map((s,i)=>`<div class="card" style="margin:12px 0"><div class="card-bd">
+      <div class="flex gap" style="align-items:flex-end"><div class="field" style="flex:1;margin:0"><label>Partie ${i+1}</label><input id="tr-s${i}" value="${esc(s.titre)}" placeholder="Titre de la partie"></div>
+        <button class="btn btn-ghost btn-sm" title="Monter" onclick="rhBougerSection(${i},-1)" ${i?'':'disabled'}>↑</button>
+        <button class="btn btn-ghost btn-sm" title="Descendre" onclick="rhBougerSection(${i},1)" ${i<t.sections.length-1?'':'disabled'}>↓</button>
+        <button class="btn btn-ghost btn-sm" title="Supprimer la partie" onclick="rhSupprSection(${i})">✕</button></div>
+      ${s.questions.map((q,j)=>`<div class="flex gap rh-l" style="align-items:center;margin-top:8px;flex-wrap:wrap">
+        <input id="tr-q${i}-${j}" value="${esc(q.libelle)}" placeholder="Question" style="flex:1;min-width:180px">
+        <select id="tr-t${i}-${j}" style="width:auto">${Object.entries(RH_TYPES).map(([k,v])=>`<option value="${k}" ${q.type===k?'selected':''}>${v}</option>`).join('')}</select>
+        <button class="btn btn-ghost btn-sm" title="Supprimer la question" onclick="rhSupprQuestion(${i},${j})">✕</button></div>`).join('')}
+      <button class="btn btn-outline btn-sm" style="margin-top:8px" onclick="rhAjoutQuestion(${i})">+ Question</button>
+    </div></div>`).join('')}
+    <button class="btn btn-outline btn-sm" onclick="rhAjoutSection()">+ Partie</button>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="rhEnregistrerTrame()">Enregistrer la trame</button>`,true);
+  _rhTrameExiste=existe;
+}
+let _rhTrameExiste=false;
+function rhAjoutQuestion(i){rhLireTrame();_rhTrame.sections[i].questions.push({id:rhId('q'),libelle:'',type:'texte'});rhAfficherTrame(_rhTrameExiste);setTimeout(()=>{const e=document.getElementById(`tr-q${i}-${_rhTrame.sections[i].questions.length-1}`);if(e)e.focus();},50);}
+function rhSupprQuestion(i,j){rhLireTrame();_rhTrame.sections[i].questions.splice(j,1);rhAfficherTrame(_rhTrameExiste);}
+function rhAjoutSection(){rhLireTrame();_rhTrame.sections.push({titre:'',questions:[{id:rhId('q'),libelle:'',type:'texte'}]});rhAfficherTrame(_rhTrameExiste);}
+function rhSupprSection(i){rhLireTrame();_rhTrame.sections.splice(i,1);rhAfficherTrame(_rhTrameExiste);}
+function rhBougerSection(i,d){rhLireTrame();const S=_rhTrame.sections,k=i+d;if(k<0||k>=S.length)return;[S[i],S[k]]=[S[k],S[i]];rhAfficherTrame(_rhTrameExiste);}
+function rhEnregistrerTrame(){
+  rhLireTrame();const t=_rhTrame;
+  t.sections=t.sections.map(s=>({titre:s.titre,questions:s.questions.filter(q=>q.libelle)})).filter(s=>s.titre||s.questions.length);
+  if(!t.nom){toast('Donnez un nom à la trame.','⚠️');return;}
+  if(!t.sections.some(s=>s.questions.length)){toast('Ajoutez au moins une question.','⚠️');return;}
+  t.maj=Date.now();RH.trames=RH.trames.filter(x=>x.id!==t.id).concat([t]);
+  rhEnregistrer();closeModal();toast('Trame enregistrée.','✓');RH_ETAT.onglet='trames';go('rh');
+}
+function rhDupliquerTrame(id){
+  const t=RH.trames.find(x=>x.id===id);if(!t)return;
+  _rhTrame=JSON.parse(JSON.stringify(t));_rhTrame.id=rhId('t');_rhTrame.nom=t.nom+' (copie)';_rhTrame.sections.forEach(s=>s.questions.forEach(q=>q.id=rhId('q')));
+  rhAfficherTrame(false);
+}
+function rhSupprimerTrame(id){
+  const t=RH.trames.find(x=>x.id===id);if(!t)return;
+  confirmModal('Supprimer la trame',`« ${t.nom} » ne sera plus proposée. Les entretiens déjà faits avec elle sont conservés.`,()=>{
+    t.supprime=true;t.maj=Date.now();rhEnregistrer();toast('Trame supprimée.','🗑️');go('rh');});
+}
+
+/* ── Entretiens ── */
+function rhNouvelEntretien(salId){
+  const T=rhTrames();if(!T.length){toast('Créez d’abord une trame.','⚠️');RH_ETAT.onglet='trames';go('rh');return;}
+  openModal('Nouvel entretien','',`
+    <div class="field"><label>Salarié</label><select id="ne-sal" onchange="document.getElementById('ne-autre').style.display=this.value==='_autre'?'':'none'">
+      ${rhSalaries().map(x=>`<option value="${x.id}" ${x.id===salId?'selected':''}>${esc(x.nom)}</option>`).join('')}<option value="_autre">Autre personne…</option></select></div>
+    <div id="ne-autre" style="display:none"><div class="form-row"><div class="field"><label>Nom et prénom</label><input id="ne-nom"></div><div class="field"><label>Poste</label><input id="ne-poste"></div></div></div>
+    <div class="field"><label>Trame</label><select id="ne-trame">${T.map(t=>`<option value="${t.id}">${esc(t.nom)}</option>`).join('')}</select></div>
+    <div class="field"><label>Date de l’entretien</label><input type="date" id="ne-date" value="${todayISO()}"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="rhCreerEntretien()">Commencer</button>`);
+}
+function rhCreerEntretien(){
+  const sid=val('ne-sal'),t=RH.trames.find(x=>x.id===val('ne-trame'));if(!t)return;
+  let nom,poste,salarieId=null;
+  if(sid==='_autre'){nom=val('ne-nom').trim();poste=val('ne-poste').trim();if(!nom){toast('Indiquez le nom de la personne.','⚠️');return;}}
+  else{const m=rhSalaries().find(x=>x.id===sid);if(!m)return;nom=m.nom;poste=m.poste;salarieId=m.id;}
+  const e={id:rhId('e'),salarieId,salarieNom:nom,poste,date:val('ne-date')||todayISO(),trameId:t.id,trameNom:t.nom,
+    sections:JSON.parse(JSON.stringify(t.sections)),reponses:{},objectifs:[],comManager:'',comSalarie:'',prochain:'',statut:'brouillon',par:session.id,maj:Date.now()};
+  RH.entretiens.push(e);rhEnregistrer();rhOuvrirEntretien(e.id);
+}
+let _rhEnt=null;
+function rhOuvrirEntretien(id){
+  const e=RH.entretiens.find(x=>x.id===id);if(!e)return;_rhEnt=JSON.parse(JSON.stringify(e));rhAfficherEntretien();
+}
+function rhChampQuestion(q,v){
+  const idq='en-'+q.id;
+  if(q.type==='note')return `<div class="flex gap" style="flex-wrap:wrap">${[1,2,3,4,5].map(n=>`<label class="chip ${String(v)===String(n)?'chip-bleu':'chip-gris'}" style="cursor:pointer"><input type="radio" name="${idq}" value="${n}" ${String(v)===String(n)?'checked':''} style="display:none" onchange="rhLireEntretien();rhAfficherEntretien(true)">${esc(RH_NOTES[n])}</label>`).join('')}</div>`;
+  if(q.type==='ouinon')return `<div class="flex gap">${['Oui','Non'].map(o=>`<label class="chip ${v===o?'chip-bleu':'chip-gris'}" style="cursor:pointer"><input type="radio" name="${idq}" value="${o}" ${v===o?'checked':''} style="display:none" onchange="rhLireEntretien();rhAfficherEntretien(true)">${o}</label>`).join('')}</div>`;
+  return `<textarea id="${idq}" rows="2" oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px'">${esc(v||'')}</textarea>`;
+}
+function rhAfficherEntretien(garderScroll){
+  const e=_rhEnt,fige=e.statut==='finalise';
+  const box=document.getElementById('modal-body'),sc=garderScroll&&box?box.scrollTop:0;
+  openModal(`${e.salarieNom} – ${e.trameNom}`,`${fmtDate(e.date)}${e.poste?' · '+e.poste:''}${fige?' · Finalisé':' · Brouillon'}`,`
+    <fieldset ${fige?'disabled':''} style="border:0;padding:0;margin:0">
+    ${e.sections.map(s=>`<div class="sec-lbl" style="margin-top:14px">${esc(s.titre||'')}</div>
+      ${s.questions.map(q=>`<div class="field"><label>${esc(q.libelle)}</label>${rhChampQuestion(q,e.reponses[q.id])}</div>`).join('')}`).join('')}
+    <div class="sec-lbl" style="margin-top:14px">Objectifs fixés</div>
+    ${e.objectifs.map((o,i)=>`<div class="flex gap rh-l" style="align-items:center;margin-bottom:6px;flex-wrap:wrap"><input id="en-o${i}" value="${esc(o.texte)}" placeholder="Objectif" style="flex:1;min-width:180px"><input type="date" id="en-oe${i}" value="${esc(o.echeance||'')}" style="width:auto" title="Échéance"><button class="btn btn-ghost btn-sm" onclick="rhLireEntretien();_rhEnt.objectifs.splice(${i},1);rhAfficherEntretien(true)">✕</button></div>`).join('')}
+    <button class="btn btn-outline btn-sm" onclick="rhLireEntretien();_rhEnt.objectifs.push({texte:'',echeance:''});rhAfficherEntretien(true)">+ Objectif</button>
+    <div class="sec-lbl" style="margin-top:14px">Commentaires</div>
+    <div class="field"><label>Commentaire du responsable</label><textarea id="en-cm" rows="3">${esc(e.comManager||'')}</textarea></div>
+    <div class="field"><label>Commentaire du salarié</label><textarea id="en-cs" rows="3">${esc(e.comSalarie||'')}</textarea></div>
+    <div class="field" style="max-width:240px"><label>Prochain entretien le</label><input type="date" id="en-pr" value="${esc(e.prochain||'')}"></div>
+    </fieldset>`,
+    `<button class="btn btn-ghost" onclick="rhSupprimerEntretien()" style="margin-right:auto;color:var(--rouge)">Supprimer</button>
+     <button class="btn btn-outline" onclick="rhLireEntretien();rhImprimer()">🖨️ Imprimer</button>
+     ${fige?`<button class="btn btn-outline" onclick="rhRouvrir()">Rouvrir</button><button class="btn btn-primary" onclick="closeModal();go('rh')">Fermer</button>`
+       :`<button class="btn btn-outline" onclick="rhSauverEntretien(false)">Enregistrer le brouillon</button><button class="btn btn-primary" onclick="rhSauverEntretien(true)">Finaliser</button>`}`,true);
+  if(garderScroll){const b=document.getElementById('modal-body');if(b)b.scrollTop=sc;}
+  document.querySelectorAll('#modal-bd textarea').forEach(t=>{t.style.height='auto';t.style.height=Math.max(t.scrollHeight,48)+'px';});
+}
+function rhLireEntretien(){
+  const e=_rhEnt;if(!e||e.statut==='finalise'||!document.getElementById('en-cm'))return;
+  for(const s of e.sections)for(const q of s.questions){
+    if(q.type==='texte'){const z=document.getElementById('en-'+q.id);if(z)e.reponses[q.id]=z.value;}
+    else{const r=document.querySelector(`input[name="en-${q.id}"]:checked`);if(r)e.reponses[q.id]=r.value;}
+  }
+  e.objectifs=e.objectifs.map((o,i)=>({texte:val('en-o'+i).trim(),echeance:val('en-oe'+i)}));
+  e.comManager=val('en-cm');e.comSalarie=val('en-cs');e.prochain=val('en-pr');
+}
+function rhSauverEntretien(finaliser){
+  rhLireEntretien();const e=_rhEnt;e.objectifs=e.objectifs.filter(o=>o.texte);
+  if(finaliser){e.statut='finalise';e.finaliseLe=new Date().toISOString();}
+  e.maj=Date.now();RH.entretiens=RH.entretiens.filter(x=>x.id!==e.id).concat([JSON.parse(JSON.stringify(e))]);
+  rhEnregistrer();toast(finaliser?'Entretien finalisé.':'Brouillon enregistré.','✓');
+  if(finaliser)rhAfficherEntretien();else{closeModal();go('rh');}
+}
+function rhRouvrir(){_rhEnt.statut='brouillon';delete _rhEnt.finaliseLe;_rhEnt.maj=Date.now();RH.entretiens=RH.entretiens.filter(x=>x.id!==_rhEnt.id).concat([JSON.parse(JSON.stringify(_rhEnt))]);rhEnregistrer();rhAfficherEntretien();}
+function rhSupprimerEntretien(){
+  const e=_rhEnt;
+  confirmModal('Supprimer l’entretien',`L’entretien de ${e.salarieNom} du ${fmtDate(e.date)} sera supprimé définitivement.`,()=>{
+    const x=RH.entretiens.find(y=>y.id===e.id);if(x){x.supprime=true;x.maj=Date.now();x.sections=[];x.reponses={};x.objectifs=[];x.comManager=x.comSalarie='';}
+    rhEnregistrer();closeModal();toast('Entretien supprimé.','🗑️');go('rh');});
+}
+function rhImprimer(){
+  const e=_rhEnt,rep=q=>{const v=e.reponses[q.id];if(q.type==='note')return v?RH_NOTES[v]:'—';return v?esc(v).replace(/\n/g,'<br>'):'—';};
+  const html=`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(e.trameNom)} – ${esc(e.salarieNom)}</title><style>
+    body{font:11pt/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1d2731;margin:18mm 16mm}h1{font-size:17pt;margin:0 0 2px;color:#0C3D6B}
+    .sous{color:#5b6672;margin-bottom:16px}h2{font-size:12pt;color:#0C3D6B;border-bottom:1px solid #cfd8e2;padding-bottom:3px;margin:18px 0 8px}
+    .q{margin:0 0 9px;break-inside:avoid}.q b{display:block;font-weight:600}.r{margin-top:2px}ul{margin:4px 0 0 18px;padding:0}
+    .sig{display:flex;gap:24px;margin-top:30px;break-inside:avoid}.sig div{flex:1;border-top:1px solid #1d2731;padding-top:6px;height:70px;font-size:10pt}
+    @page{margin:0}</style></head><body>
+    <h1>${esc(e.trameNom)}</h1><div class="sous">${esc(e.salarieNom)}${e.poste?' – '+esc(e.poste):''} · Entretien du ${fmtDate(e.date)} · Sublim’toit</div>
+    ${e.sections.map(s=>`<h2>${esc(s.titre||'')}</h2>${s.questions.map(q=>`<div class="q"><b>${esc(q.libelle)}</b><div class="r">${rep(q)}</div></div>`).join('')}`).join('')}
+    ${e.objectifs.filter(o=>o.texte).length?`<h2>Objectifs fixés</h2><ul>${e.objectifs.filter(o=>o.texte).map(o=>`<li>${esc(o.texte)}${o.echeance?' – pour le '+fmtDate(o.echeance):''}</li>`).join('')}</ul>`:''}
+    <h2>Commentaires</h2><div class="q"><b>Commentaire du responsable</b><div class="r">${esc(e.comManager||'—').replace(/\n/g,'<br>')}</div></div>
+    <div class="q"><b>Commentaire du salarié</b><div class="r">${esc(e.comSalarie||'—').replace(/\n/g,'<br>')}</div></div>
+    ${e.prochain?`<p>Prochain entretien prévu le ${fmtDate(e.prochain)}.</p>`:''}
+    <div class="sig"><div>Le responsable<br>Date et signature</div><div>Le salarié<br>Date et signature</div></div>
+    <script>window.onload=()=>setTimeout(()=>window.print(),300)<\/script></body></html>`;
+  const w=window.open('','_blank');
+  if(!w){toast('Autorisez l’ouverture de fenêtres pour imprimer.','⚠️');return;}
+  w.document.open();w.document.write(html);w.document.close();
+}
+
 /* ═══════════ LEADS ENTRANTS ═══════════
    ENTRANTS = [{id, recu, source, civ, prenom, nomF, nom, tel, email, adresse, cp, ville, lat, lng, message,
                 statut:'a_traiter'|'attribue'|'ecarte', attribueA, attribueLe, leadId, premierAppel, motif, ecarteLe, par}]
