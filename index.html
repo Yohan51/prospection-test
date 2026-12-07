@@ -3933,9 +3933,18 @@ function renderAgenda(){
    et renvoie les événements de la période affichée : la direction voit ceux de toute l'équipe, en « Occupé » ou avec le titre
    selon le choix de chacun. */
 const PERSO={cle:'',evts:[],erreurs:[],charge:false};
+/* Une invitation (réunion avec invités) d'un agenda perso qui tombe à l'heure d'un RDV de l'appli de la même personne
+   est ce même RDV (ex. invitation Google de David, puis R1 saisi dans l'appli) : on n'affiche que le RDV de l'appli. */
+function doublonPerso(x){
+  if(!x.invite||x.journee)return false;
+  const t=+new Date(x.debut);
+  return RDVS.some(r=>{if(r.annule||!r.date)return false;const l=LEADS.find(y=>y.id===r.leadId);
+    if((r.commercialId||(l&&l.commercialId))!==x.pour)return false;const d=+debutRdv(r);return Math.abs(d-t)<=15*6e4;});
+}
 function persoVisibles(){
-  if(session.role!=='direction')return PERSO.evts.filter(x=>x.pour===session.id);
-  return AG.com&&AG.com!=='tous'?PERSO.evts.filter(x=>x.pour===AG.com):PERSO.evts;
+  const L=PERSO.evts.filter(x=>!doublonPerso(x));
+  if(session.role!=='direction')return L.filter(x=>x.pour===session.id);
+  return AG.com&&AG.com!=='tous'?L.filter(x=>x.pour===AG.com):L;
 }
 async function chargerPerso(d,f,forcer){
   if(!synchroActive())return;

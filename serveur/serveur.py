@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.8.0'
+VERSION = '1.9.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -261,8 +261,33 @@ def rdv_agenda():
         return []
 
 
+DOUBLON = timedelta(minutes=15)
+
+
+def invitations(ident):
+    """Débuts des invitations (réunions avec invités) des agendas perso de cette personne : un RDV de l'appli qui tombe
+    à la même heure est la même chose (ex. invitation Google envoyée par David, puis R1 saisi dans l'appli)."""
+    maint = datetime.now(timezone.utc)
+    out = []
+    for a in lire_perso().get(ident, []):
+        try:
+            with _verrou_perso:
+                texte = charger_agenda(a)
+            out += [x['debut'].astimezone(timezone.utc) for x in evenements_ics(texte, maint - timedelta(days=60), maint + timedelta(days=400))
+                    if x.get('invite') and not x['journee']]
+        except Exception:
+            pass
+    return out
+
+
+def deja_invite(debut_iso, invits):
+    d = date_iso(debut_iso)
+    return bool(d) and any(abs(d.astimezone(timezone.utc) - i) <= DOUBLON for i in invits)
+
+
 def agenda_ics(c, equipe):
     evs = rdv_agenda()
+    invits = invitations(c['id'])
     noms = {x['id']: x.get('nom', x['id']) for x in comptes()}
     maint = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     lignes = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Sublime Toit//Plateforme//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
@@ -278,6 +303,8 @@ def agenda_ics(c, equipe):
         if equipe and e.get('pour') != c['id']:
             titre += ' (' + noms.get(e.get('pour'), e.get('pour') or '?').split(' ')[0] + ')'
         jour = str(e.get('journee') or '')
+        if not jour and deja_invite(e.get('debut'), invits):
+            continue                    # déjà dans l'agenda perso sous forme d'invitation : pas de doublon sur le téléphone
         if re.match(r'^\d{4}-\d{2}-\d{2}$', jour):
             # Rappel : journée entière, ne bloque pas l'agenda, alerte à 9 h le jour même
             j = datetime.strptime(jour, '%Y-%m-%d')
@@ -422,6 +449,8 @@ def evenements_ics(texte, debut, fin):
                     bloc['EXDATE'].append(ics_quand(params, x)[0])
                 except ValueError:
                     pass
+        elif nom in ('ORGANIZER', 'ATTENDEE'):
+            bloc['INVITE'] = True       # réunion avec invités (invitation reçue ou envoyée)
         elif nom in ('SUMMARY', 'LOCATION', 'UID', 'RRULE', 'DURATION', 'STATUS', 'TRANSP'):
             bloc[nom] = ics_valeur(val) if nom in ('SUMMARY', 'LOCATION') else val.strip()
     # Occurrences modifiées (RECURRENCE-ID) : remplacent l'occurrence d'origine
@@ -465,7 +494,7 @@ def evenements_ics(texte, debut, fin):
             if f <= debut or d >= fin:
                 continue
             out.append({'uid': e.get('UID', ''), 'debut': d, 'fin': f, 'journee': journee,
-                        'titre': e.get('SUMMARY', '') or '(sans titre)', 'lieu': e.get('LOCATION', '')})
+                        'titre': e.get('SUMMARY', '') or '(sans titre)', 'lieu': e.get('LOCATION', ''), 'invite': bool(e.get('INVITE'))})
     return out
 
 
@@ -494,7 +523,8 @@ def evenements_perso(c, debut, fin, forcer=False):
                              'fin': x['fin'].astimezone(timezone.utc).isoformat().replace('+00:00', 'Z'),
                              'jour': x['debut'].astimezone(PARIS).strftime('%Y-%m-%d') if x['journee'] else '',
                              'jourFin': (x['fin'].astimezone(PARIS) - timedelta(seconds=1)).strftime('%Y-%m-%d') if x['journee'] else '',
-                             'titre': x['titre'] if details else 'Occupé', 'lieu': x['lieu'] if details else '', 'prive': not details})
+                             'titre': x['titre'] if details else 'Occupé', 'lieu': x['lieu'] if details else '', 'prive': not details,
+                             'invite': x.get('invite', False)})
     tout.sort(key=lambda x: x['debut'])
     return tout, erreurs
 
