@@ -2572,7 +2572,7 @@ function texteFicheLead(l){
 }
 function openLeadDetail(id){
   const l=LEADS.find(x=>x.id===id);if(!l)return;_leadOuvert=id;
-  const canSign=l.stage==='nego'||l.stage==='r2_fait'||l.stage==='devis';
+  const canSign=!stage(l.stage).won&&!stage(l.stage).lost&&!l.anonymise;   /* toute étape en cours, y compris les étapes ajoutées par la direction */
   const r1st=r1Status(l);
   const stageOpts=STAGES.filter(s=>!s.won||l.interfastRef).map(s=>`<option value="${s.key}" ${l.stage===s.key?'selected':''}>${esc(s.label)}</option>`).join('');
   const body=`
@@ -2627,7 +2627,7 @@ function openLeadDetail(id){
     <span style="flex:1"></span>
     <button class="btn btn-ghost" onclick="closeModal()">Fermer</button>
     <button class="btn btn-outline" onclick="openLeadForm(${l.id})">Modifier</button>`;
-  if(canSign && !l.interfastRef) foot+=`<button class="btn btn-success" onclick="openSignForm(${l.id})">Marquer signé</button>`;
+  if(canSign) foot+=`<button class="btn btn-success" onclick="openSignForm(${l.id})">Marquer signé</button>`;
   openModal(l.nom, esc(l.ville)+' · '+fmtMoney(l.montant), body, foot, true);
   if(l.porteId)remplirPhotosPorte(l.id,l.porteId);
 }
