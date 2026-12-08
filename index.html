@@ -2808,7 +2808,7 @@ const R1_STEPS=[
     {k:'decideur',type:'chip',label:'Décideur présent',opts:['Oui','À confirmer','Non']},
   ]},
   {key:'toiture',label:'Toiture / couverture',icon:'chantiers',block:true,fields:[
-    {k:'type',type:'chip',label:'Type de couverture',opts:['Tuiles mécaniques','Tuiles plates','Ardoise','Bac acier','Fibrociment','Zinc','Shingle','Autre']},
+    {k:'type',type:'chip',label:'Type de couverture',opts:['Tuiles terre cuite','Tuiles béton','Tuiles plates','Ardoise','Bac acier','Fibrociment','Zinc','Shingle','Autre']},
     {k:'surface',type:'num',label:'Surface de toiture (m²)',ph:'ex : 120'},
     {k:'pente',type:'chip',label:'Pente',opts:['Faible','Moyenne','Forte']},
     {k:'pans',type:'chip',label:'Nombre de pans',opts:['1','2','3','4 et +']},
@@ -2967,7 +2967,7 @@ function r1RenderBody(){
 function r1Field(sec,f){
   const d=_r1.data[sec]||(_r1.data[sec]={});const v=d[f.k];
   if(f.type==='chip'){
-    return `<div class="r1-grp"><label class="r1-flbl">${esc(f.label)}</label><div class="r1-chips">${f.opts.map((o,i)=>`<button class="r1-chip ${v===o?'on':''}" onclick="r1Chip('${sec}','${f.k}',${i},this)">${esc(o)}</button>`).join('')}</div></div>`;
+    return `<div class="r1-grp"><label class="r1-flbl">${esc(f.label)}</label><div class="r1-chips">${v&&!f.opts.includes(v)?`<button class="r1-chip on" disabled title="Ancienne valeur, choisissez une option pour la remplacer">${esc(v)}</button>`:''}${f.opts.map((o,i)=>`<button class="r1-chip ${v===o?'on':''}" onclick="r1Chip('${sec}','${f.k}',${i},this)">${esc(o)}</button>`).join('')}</div></div>`;
   }
   if(f.type==='area'){
     return `<div class="r1-grp"><label class="r1-flbl">${esc(f.label)}</label><textarea class="r1-in" placeholder="${esc(f.ph||'')}" oninput="r1Text('${sec}','${f.k}',this.value)">${esc(v||'')}</textarea></div>`;
