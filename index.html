@@ -901,6 +901,10 @@ const PRESTATIONS=[
   {key:'autre',     label:'Autre',                  col:'#7A8591'},
 ];
 function prest(k){return PRESTATIONS.find(p=>p.key===k)||{key:k,label:k||'À préciser',col:'#7A8591'};}
+/* Libellé de la prestation d'un prospect ou d'un chantier : « Autre » est précisé par le texte saisi */
+function prestL(x){return x&&x.prestation==='autre'&&String(x.prestationAutre||'').trim()?'Autre : '+String(x.prestationAutre).trim():prest(x&&x.prestation).label;}
+function champPrestAutre(id,sel,v){return `<div class="field" id="${id}-box" style="margin:10px 0 0;${sel==='autre'?'':'display:none'}"><label>Précisez la prestation</label><input id="${id}" value="${esc(v||'')}" placeholder="Ex. : démoussage de la véranda, pose d’un abri…" maxlength="120"></div>`;}
+function bascPrestAutre(sel,id){const b=document.getElementById(id+'-box');if(!b)return;b.style.display=sel.value==='autre'?'':'none';if(sel.value==='autre'){const i=document.getElementById(id);if(i)i.focus();}}
 function prestDot(k){return '<span class="pdot" style="background:'+prest(k).col+'"></span>';}
 
 /* Statuts de chantier (cycle de vie terrain) */
@@ -2184,7 +2188,7 @@ function leadsMiniTable(list){
   return `<div class="tbl-wrap"><table><thead><tr><th>Prospect</th><th>Prestation</th><th class="right">Montant HT</th><th>Étape</th></tr></thead><tbody>
     ${list.map(l=>`<tr onclick="openLeadDetail(${l.id})" style="cursor:pointer">
       <td><div class="t-main">${esc(l.nom)}</div><div class="t-sub">${esc(l.ville)}</div></td>
-      <td>${prestDot(l.prestation)}${esc(prest(l.prestation).label)}</td>
+      <td>${prestDot(l.prestation)}${esc(prestL(l))}</td>
       <td class="right money">${fmtMoney(l.montant)}</td>
       <td><span class="chip ${stageChipCls(l.stage)}"><span class="dot"></span>${esc(stage(l.stage).label)}</span></td>
     </tr>`).join('')}</tbody></table></div>`;
@@ -2223,7 +2227,7 @@ function renderLeadsTable(){
     box.innerHTML=`<div class="lc-list">${list.map(l=>{const tel=String(l.tel||'').replace(/[^+\d]/g,''),waze=wazeLead(l);
       return `<div class="lc" onclick="openLeadDetail(${l.id})">
         <div class="lc-top"><span class="lc-nom">${esc(l.nom)}</span><span class="lc-amt">${l.montant?fmtMoney(l.montant):''}</span></div>
-        <div class="lc-sub"><span class="chip ${stageChipCls(l.stage)}"><span class="dot"></span>${esc(stage(l.stage).label)}</span>${prestDot(l.prestation)}${esc(prest(l.prestation).label)}</div>
+        <div class="lc-sub"><span class="chip ${stageChipCls(l.stage)}"><span class="dot"></span>${esc(stage(l.stage).label)}</span>${prestDot(l.prestation)}${esc(prestL(l))}</div>
         <div class="lc-sub">${esc([l.ville,showCom?leadComNames(l):''].filter(Boolean).join(' · '))}</div>
         <div class="lc-act" onclick="event.stopPropagation()">
           ${tel?`<a class="btn btn-outline btn-sm" href="tel:${esc(tel)}">📞 Appeler</a>`:''}
@@ -2237,7 +2241,7 @@ function renderLeadsTable(){
     ${list.map(l=>{
       return `<tr onclick="openLeadDetail(${l.id})" style="cursor:pointer">
         <td><div class="t-main">${esc(l.nom)}</div><div class="t-sub">${esc(l.tel)} · ${esc(l.ville)}</div></td>
-        <td class="nowrap">${prestDot(l.prestation)}${esc(prest(l.prestation).label)}</td>
+        <td class="nowrap">${prestDot(l.prestation)}${esc(prestL(l))}</td>
         <td class="right money">${fmtMoney(l.montant)}</td>
         <td><span class="chip ${stageChipCls(l.stage)}"><span class="dot"></span>${esc(stage(l.stage).label)}</span></td>
         ${showCom?`<td class="nowrap">${esc(leadComNames(l))}</td>`:''}
@@ -2426,7 +2430,7 @@ function openLeadForm(editId){
       <div class="field"><label>Code postal</label><input id="lf-cp" value="${l?esc(l.cp||''):''}" placeholder="51000"></div>
     </div>
     <div class="form-row">
-      <div class="field"><label>Prestation souhaitée</label><select id="lf-prestation">${PRESTATIONS.map(p=>`<option value="${p.key}" ${l&&l.prestation===p.key?'selected':''}>${esc(p.label)}</option>`).join('')}</select></div>
+      <div class="field"><label>Prestation souhaitée</label><select id="lf-prestation" onchange="bascPrestAutre(this,'lf-prest-autre')">${PRESTATIONS.map(p=>`<option value="${p.key}" ${l&&l.prestation===p.key?'selected':''}>${esc(p.label)}</option>`).join('')}</select>${champPrestAutre('lf-prest-autre',l?l.prestation:PRESTATIONS[0].key,l&&l.prestationAutre)}</div>
       <div class="field"><label>Montant estimé HT (€)</label><input id="lf-montant" type="number" value="${l?l.montant||'':''}" placeholder="0"></div>
     </div>
     <div class="field"><label>Source</label><select id="lf-source">${SOURCES.map(s=>`<option value="${s.key}" ${l&&l.source===s.key?'selected':''}>${esc(s.label)}</option>`).join('')}</select></div>
@@ -2516,7 +2520,7 @@ function showDuplicateWarning(dup){
   </div>
   <div class="card" style="margin:0"><div class="card-bd">
     <div class="t-main">${esc(l.nom)}</div>
-    <div class="t-sub">${esc(l.tel)} · ${esc(l.ville)} · ${prest(l.prestation).label}</div>
+    <div class="t-sub">${esc(l.tel)} · ${esc(l.ville)} · ${prestL(l)}</div>
     <div class="t-sub">Étape : ${esc(stage(l.stage).label)}${com?' · '+esc(com.name):''}</div>
   </div></div>`;
   const foot=`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
@@ -2530,7 +2534,7 @@ function persistLead(editId){
     ...(f=>({nom:f.nom,civ:f.civ,prenom:f.prenom,nomF:f.nomF,typeClient:f.type,entreprise:f.entreprise}))(lireFormLead()),
     tel:val('lf-tel').trim(), email:val('lf-email').trim(),
     adresse:val('lf-adresse').trim(), ville:val('lf-ville').trim(), cp:val('lf-cp').trim(),
-    prestation:val('lf-prestation'), montant:parseFloat(val('lf-montant'))||0,
+    prestation:val('lf-prestation'), prestationAutre:val('lf-prestation')==='autre'?val('lf-prest-autre').trim():'', montant:parseFloat(val('lf-montant'))||0,
     source:val('lf-source'), commercialId:val('lf-com')||session.id,
     commercialId2:(val('lf-com2')&&val('lf-com2')!==val('lf-com'))?val('lf-com2'):null,
     notes:val('lf-notes').trim(),
@@ -2568,7 +2572,7 @@ function lienEarth(l){
   return q?'https://earth.google.com/web/search/'+encodeURIComponent(q):'';
 }
 function texteFicheLead(l){
-  return [l.nom,...lignesEntreprise(l).map(([k,v])=>k+' : '+v),l.tel&&'Tél. : '+l.tel,l.email&&'E-mail : '+l.email,[l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),l.prestation&&'Prestation : '+prest(l.prestation).label].filter(Boolean).join('\n');
+  return [l.nom,...lignesEntreprise(l).map(([k,v])=>k+' : '+v),l.tel&&'Tél. : '+l.tel,l.email&&'E-mail : '+l.email,[l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),l.prestation&&'Prestation : '+prestL(l)].filter(Boolean).join('\n');
 }
 function openLeadDetail(id){
   const l=LEADS.find(x=>x.id===id);if(!l)return;_leadOuvert=id;
@@ -2595,7 +2599,7 @@ function openLeadDetail(id){
       <tr><td class="muted">Téléphone</td><td><div class="cp-cell"><span class="t-main">${esc(l.tel)||'—'}</span>${btnCopie(l.tel,'Copier le téléphone')}</div></td></tr>
       <tr><td class="muted">E-mail</td><td><div class="cp-cell"><span>${esc(l.email)||'—'}</span>${btnCopie(l.email,'Copier l’e-mail')}</div></td></tr>
       <tr><td class="muted">Adresse</td><td><div class="cp-cell">${lienEarth(l)?`<a href="${esc(lienEarth(l))}" target="_blank" rel="noopener" title="Voir dans Google Earth" style="color:var(--bleu);text-decoration:none">${esc(l.adresse)||esc(l.ville)}<br><span class="muted">${esc(l.cp)} ${esc(l.ville)}</span><br><span style="font-size:11.5px;font-weight:600">🌍 Voir dans Google Earth</span></a>`:'<span>—</span>'}${btnCopie([l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),'Copier l’adresse')}</div></td></tr>
-      <tr><td class="muted">Prestation</td><td>${prestDot(l.prestation)}${esc(prest(l.prestation).label)}</td></tr>
+      <tr><td class="muted">Prestation</td><td>${prestDot(l.prestation)}${esc(prestL(l))}</td></tr>
       <tr><td class="muted">Source</td><td>${esc(srcLabel(l.source))}${l.porteId?' <span class="chip chip-bleu" style="font-size:10px">depuis la carte</span>':''}</td></tr>
       ${l.besoinsCarte?`<tr><td class="muted">Besoins notés</td><td>${esc(l.besoinsCarte)}</td></tr>`:''}
       <tr><td class="muted">${leadCommercials(l).length>1?'Commerciaux':'Commercial'}</td><td>${leadCommercials(l).length?leadCommercials(l).map(id=>{const m=teamMember(id);return m?esc(m.name):'—';}).join(' + '):'—'}${leadCommercials(l).length>1?' <span class="chip chip-bleu" style="font-size:10px">CA 50/50</span>':''}</td></tr>
@@ -2935,7 +2939,7 @@ function r1Render(){
   o.innerHTML=`
     <div class="r1-top">
       <span class="r1-logo"><img data-logo src="${LOGO_URI}" alt="Sublime Toit"></span>
-      <div class="r1-ti"><b>Fiche R1 — ${esc(l.nom)}</b><span>${esc(l.ville||'')} · ${esc(prest(l.prestation).label)}</span>
+      <div class="r1-ti"><b>Fiche R1 — ${esc(l.nom)}</b><span>${esc(l.ville||'')} · ${esc(prestL(l))}</span>
         <div class="r1-prog"><i id="r1-progbar" style="width:${r1Progress()}%"></i></div>
       </div>
       <button class="r1-x" onclick="r1Close()" title="Fermer">✕</button>
@@ -3144,7 +3148,7 @@ function r1Doc(){
   if(d.photos.length)blocs.push({t:'sec',titre:'Photos'},{t:'imgs',srcs:d.photos.map(p=>p.src)});
   if(d.croquis.length)blocs.push({t:'sec',titre:'Croquis'},{t:'imgs',srcs:d.croquis.slice()});
   if(d.signature)blocs.push({t:'sec',titre:'Signature du client'},{t:'sig',src:d.signature});
-  return{titre:'Fiche R1 — Visite technique',sousTitre:[[l.nom,[l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' · '),`Visite du ${fmtDate(d.updatedAt||d.createdAt)} · ${prest(l.prestation).label}`],
+  return{titre:'Fiche R1 — Visite technique',sousTitre:[[l.nom,[l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ')].filter(Boolean).join(' · '),`Visite du ${fmtDate(d.updatedAt||d.createdAt)} · ${prestL(l)}`],
     blocs,pied:'Sublime Toit · Couverture · Rénovation — Marne (51)'};
 }
 function r1Export(format){if(!_r1)return;r1SaveSoon();exporterDoc(r1Doc(),format,'Fiche-R1-'+_r1.lead.nom);}
@@ -3577,7 +3581,7 @@ function createChantierFromLead(l,comment){
   CHANTIERS.push({
     id:SEQ.chantier++, leadId:l.id, porteId:l.porteId||null, client:l.nom, clientEmail:l.email||'', clientTel:l.tel||'',
     adresse:l.adresse, cp:l.cp, ville:l.ville, lat:l.lat, lng:l.lng,
-    prestation:l.prestation, montantHT:l.montantHT||l.montant||0,
+    prestation:l.prestation, prestationAutre:l.prestationAutre||'', montantHT:l.montantHT||l.montant||0,
     statut:'a_planifier', dureeEstimee:null, dureeReelle:null, operateurIds:[], dateDebut:null,
     coutMateriel:0, notes:l.notes||'', travauxRealises:'', ficheOuverture:null, ficheReception:null,
     photosAvant:(r1&&r1.photos&&r1.photos.length)?r1.photos.map(p=>p.src):[], photosApres:[], rapportEnvoye:null,
@@ -3623,7 +3627,7 @@ VIEWS.ventes=function(){
     const full=l.montantHT||l.montant||0;const nco=leadCommercials(l).length;
     const montantCell=(!dir&&nco>1)?`${fmtMoney(caForCommercial(l,me))}<div class="muted" style="font-size:10.5px">part · ${fmtMoney(full)} total</div>`:fmtMoney(full);
     return `<tr onclick="openLeadDetail(${l.id})" style="cursor:pointer">
-      <td class="t-main">${esc(l.nom)}<div class="muted" style="font-size:11.5px">${prestDot(l.prestation)}${esc(prest(l.prestation).label)} · ${esc(l.ville||'')}</div></td>
+      <td class="t-main">${esc(l.nom)}<div class="muted" style="font-size:11.5px">${prestDot(l.prestation)}${esc(prestL(l))} · ${esc(l.ville||'')}</div></td>
       ${dir?`<td>${esc(leadComNames(l))}</td>`:''}
       <td class="right money">${montantCell}</td>
       <td class="nowrap">${l.interfastRef?`<span class="chip chip-vert" style="font-size:10px">${esc(l.interfastRef)}</span>`:'<span class="muted">—</span>'}</td>
@@ -3665,7 +3669,7 @@ function kbCard(l){
       ondragstart="kbDragStart(event,${l.id})" ondragend="this.classList.remove('drag')"
       onclick="openLeadDetail(${l.id})">
     <div class="kb-card-top"><span class="kb-card-name">${l.typeClient?'🏢 ':''}${esc(l.nom)}</span><span class="kb-card-amt">${fmtMoney(l.montant)}</span></div>
-    <div class="kb-card-meta">${prestDot(l.prestation)}${esc(prest(l.prestation).label)} · ${esc(l.ville)}</div>
+    <div class="kb-card-meta">${prestDot(l.prestation)}${esc(prestL(l))} · ${esc(l.ville)}</div>
     ${(()=>{const n=etapeSuivante(l.stage);return n?`<button class="kb-next" onclick="event.stopPropagation();kbAvancer(${l.id})">Passer à : ${esc(n.won?'Signé (devis Interfast)':n.label)} ▸</button>`:'';})()}
     ${session.role==='direction'&&com?`<div class="kb-card-meta"><span class="ava" style="width:18px;height:18px;font-size:8px;background:${ROLES.commercial.color}">${initials(com.name)}</span> ${esc(com.name.split(' ')[0])}</div>`:''}
   </div>`;
@@ -4323,7 +4327,7 @@ function chantiersMiniTable(list,full){
       const marge=c.montantHT>0?Math.round((c.montantHT-(c.coutMateriel||0))/c.montantHT*100):null;
       return `<tr onclick="openChantierDetail(${c.id})" style="cursor:pointer">
         <td><div class="t-main">${esc(c.client)}</div><div class="t-sub">${esc(c.adresse||'')}${c.ville?', '+esc(c.ville):''}</div></td>
-        <td class="nowrap">${prestDot(c.prestation)}${esc(prest(c.prestation).label)}</td>
+        <td class="nowrap">${prestDot(c.prestation)}${esc(prestL(c))}</td>
         <td><span class="chip ${cstatChip(c.statut)}"><span class="dot"></span>${esc(cstat(c.statut).label)}</span></td>
         <td class="muted nowrap">${ops||'—'}</td>
         ${full&&showMarge?`<td class="right money">${fmtMoney(c.montantHT)}</td><td class="right ${marge!=null&&marge<30?'down':'up'}">${marge!=null?marge+' %':'—'}</td>`:''}
@@ -4389,7 +4393,7 @@ function openChantierForm(id){
   const body=`
     <div class="form-row">
       <div class="field"><label>Client *</label><input id="ct-client" value="${c?esc(c.client):''}" placeholder="Nom du client"></div>
-      <div class="field"><label>Prestation</label><select id="ct-prest">${presOpts}</select></div>
+      <div class="field"><label>Prestation</label><select id="ct-prest" onchange="bascPrestAutre(this,'ct-prest-autre')">${presOpts}</select>${champPrestAutre('ct-prest-autre',c?c.prestation:PRESTATIONS[0].key,c&&c.prestationAutre)}</div>
     </div>
     <div class="field"><label>Adresse</label><input id="ct-adresse" value="${c?esc(c.adresse||''):''}" placeholder="N° et rue"></div>
     <div class="form-row">
@@ -4412,7 +4416,7 @@ function openChantierForm(id){
 function submitChantier(id){
   const client=val('ct-client').trim();if(!client){toast('Le client est obligatoire.','⚠️');return;}
   const data={client, adresse:val('ct-adresse').trim(), cp:val('ct-cp').trim(), ville:val('ct-ville').trim(),
-    clientEmail:val('ct-email').trim(), clientTel:val('ct-tel').trim(), prestation:val('ct-prest'),
+    clientEmail:val('ct-email').trim(), clientTel:val('ct-tel').trim(), prestation:val('ct-prest'), prestationAutre:val('ct-prest')==='autre'?val('ct-prest-autre').trim():'',
     montantHT:parseFloat(val('ct-montant'))||0, dureeEstimee:parseFloat(val('ct-duree'))||null, notes:val('ct-notes').trim()};
   const pos=coordsAdresse('ct');if(pos)Object.assign(data,pos);
   if(id){const c0=CHANTIERS.find(c=>c.id===id);const adrChangee=c0.adresse!==data.adresse||c0.ville!==data.ville;Object.assign(c0,data);if(adrChangee&&!pos){c0.lat=null;c0.lng=null;queueGeocode(c0);}logAct('Chantier modifié',client);}
@@ -4501,7 +4505,7 @@ function openChantierDetail(id){
   const marge=c.montantHT>0?Math.round((c.montantHT-(c.coutMateriel||0))/c.montantHT*100):null;
   const ecart=(c.dureeEstimee&&c.dureeReelle)?(c.dureeReelle-c.dureeEstimee):null;
   const ops=operateurs();
-  const prestInfo=prest(c.prestation);
+  const prestInfo={...prest(c.prestation),label:prestL(c)};
   const workDone=c.statut==='termine'||c.statut==='receptionne';
   const body=`
     <div class="flex items-center gap" style="flex-wrap:wrap;margin-bottom:14px">
@@ -4709,7 +4713,7 @@ function openChantierReport(id){
     <div class="rep-info">
       <div><span>Client</span>${esc(c.client)}</div>
       <div><span>Adresse</span>${esc(c.adresse||'')}, ${esc(c.cp||'')} ${esc(c.ville||'')}</div>
-      <div><span>Prestation</span>${esc(prest(c.prestation).label)}</div>
+      <div><span>Prestation</span>${esc(prestL(c))}</div>
       <div><span>Intervenants</span>${c.operateurIds.map(i=>{const o=teamMember(i);return o?esc(o.name):'';}).filter(Boolean).join(', ')||'—'}</div>
     </div>
     <div class="rep-sec"><h4>Travaux réalisés</h4><p>${c.travauxRealises?esc(c.travauxRealises):'<span class="muted">À compléter dans le rapport d\'intervention.</span>'}</p>
@@ -4727,7 +4731,7 @@ function openChantierReport(id){
   openModal('Rapport de chantier','',body,foot,true);
 }
 function rapportDoc(c){
-  const blocs=[{t:'rows',rows:[['Client',c.client],['Adresse',[c.adresse,[c.cp,c.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ')||'—'],['Prestation',prest(c.prestation).label],
+  const blocs=[{t:'rows',rows:[['Client',c.client],['Adresse',[c.adresse,[c.cp,c.ville].filter(Boolean).join(' ')].filter(Boolean).join(', ')||'—'],['Prestation',prestL(c)],
     ['Intervenants',c.operateurIds.map(i=>{const o=teamMember(i);return o?o.name:'';}).filter(Boolean).join(', ')||'—']]}];
   const trav=[c.travauxRealises,c.ficheReception&&c.ficheReception.conforme].filter(Boolean).join('\n');
   blocs.push({t:'sec',titre:'Travaux réalisés'},{t:'p',texte:trav||'À compléter dans le rapport d’intervention.'});
@@ -4745,7 +4749,7 @@ function sendChantierReport(id){
   const corps=encodeURIComponent(
 `Bonjour${salutation(LEADS.find(x=>x.id===c.leadId))},
 
-Veuillez trouver ci-joint le rapport de votre chantier (${prest(c.prestation).label}) réalisé à ${c.adresse||''} ${c.ville||''}.
+Veuillez trouver ci-joint le rapport de votre chantier (${prestL(c)}) réalisé à ${c.adresse||''} ${c.ville||''}.
 
 ${c.travauxRealises||''}
 
@@ -4777,7 +4781,7 @@ VIEWS['mes-chantiers']=function(){
           <span class="chip ${cstatChip(c.statut)}"><span class="dot"></span>${esc(cstat(c.statut).label)}</span>
         </div>
         <div style="font-size:13px;color:var(--ardoise);margin-bottom:4px">${esc(c.adresse||'')}, ${esc(c.cp||'')} ${esc(c.ville||'')}</div>
-        <div style="font-size:13px;color:var(--ardoise)">${prestDot(c.prestation)}${esc(prest(c.prestation).label)}${c.dureeEstimee?' · '+c.dureeEstimee+' j':''}${c.dateDebut?' · '+fmtDate(c.dateDebut):''}</div>
+        <div style="font-size:13px;color:var(--ardoise)">${prestDot(c.prestation)}${esc(prestL(c))}${c.dureeEstimee?' · '+c.dureeEstimee+' j':''}${c.dateDebut?' · '+fmtDate(c.dateDebut):''}</div>
       </div></div>`).join('')}`;
 };
 
@@ -5455,7 +5459,7 @@ async function openRgpd(){
     `<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>${total?`<button class="btn btn-danger" onclick="lancerPurgeRgpd()">Anonymiser ${total>1?'ces '+total+' fiches':'cette fiche'}</button>`:''}`);
 }
 function anonymiserLead(l,quand){
-  const garder=['id','typeClient','stage','createdAt','signedAt','montant','montantHT','tva','prestation','source','commercialId','commercialId2','ville','cp','porteId','lostReason','etapeDepuis','_etapeVue','devisDate','type','besoinsCarte','maj','majPar'];
+  const garder=['id','typeClient','stage','createdAt','signedAt','montant','montantHT','tva','prestation','prestationAutre','source','commercialId','commercialId2','ville','cp','porteId','lostReason','etapeDepuis','_etapeVue','devisDate','type','besoinsCarte','maj','majPar'];
   const g={};for(const k of garder)if(l[k]!==undefined)g[k]=l[k];
   if(l.relances)g.relances=l.relances.map(r=>({le:r.le}));
   Object.assign(g,{nom:NOM_ANONYME,civ:'',prenom:'',nomF:'',tel:'',email:'',adresse:'',notes:'',lat:null,lng:null,anonymise:quand||todayISO()});
@@ -5796,7 +5800,7 @@ window.STP={
   chantiers(){
     CHANTIERS.forEach(c=>{if(!c.lat&&c.adresse&&!_stpGeoTentes.has(c.id)){_stpGeoTentes.add(c.id);queueGeocode(c);}});
     return CHANTIERS.filter(c=>c.lat&&c.lng).map(c=>({id:c.id,client:c.client,adresse:[c.adresse,c.cp,c.ville].filter(Boolean).join(' '),
-      lat:c.lat,lng:c.lng,statut:cstat(c.statut).label,couleur:cstat(c.statut).color,prestation:prest(c.prestation).label,dateDebut:c.dateDebut}));
+      lat:c.lat,lng:c.lng,statut:cstat(c.statut).label,couleur:cstat(c.statut).color,prestation:prestL(c),dateDebut:c.dateDebut}));
   },
   /* Une porte intéressée, un R1 ou un prospect de salon → prospect de la plateforme (créé ou mis à jour) */
   recevoirPorte(d){
@@ -5912,7 +5916,7 @@ function devisARelancer(){
     .sort((a,b)=>joursSansNouvelles(b)-joursSansNouvelles(a));
 }
 function texteRelance(l){
-  const nom=salutation(l),p=l.prestation?prest(l.prestation).label.toLowerCase():'vos travaux';
+  const nom=salutation(l),p=l.prestation==='autre'&&String(l.prestationAutre||'').trim()?String(l.prestationAutre).trim():l.prestation&&l.prestation!=='autre'?prest(l.prestation).label.toLowerCase():'vos travaux';
   const n=(l.relances||[]).length;
   return n
     ?`Bonjour${nom}, je reviens vers vous concernant notre proposition pour ${p}. Si vous avez des questions ou souhaitez ajuster quelque chose, je peux passer vous voir ou vous appeler, comme vous préférez. Bonne journée, ${signatureSms()}`
@@ -6671,7 +6675,7 @@ const pad2=n=>String(n).padStart(2,'0');
 function evenementRdv(r,l){
   const debut=debutRdv(r);
   return{uid:`pf-rdv-${r.id}`,titre:`${r.type==='Autre'?r.titre||'Rendez-vous':r.type} – ${l.nom}${l.ville?' – '+l.ville:''}`,debut,fin:new Date(+debut+(r.duree||60)*60000),lieu:adrLead(l),
-    notes:[l.tel&&`Tél. : ${l.tel}`,l.besoinsCarte&&`Besoins : ${l.besoinsCarte}`,l.prestation&&`Prestation : ${prest(l.prestation).label}`,r.compteRendu&&`Précisions : ${r.compteRendu}`,l.lat&&`Plans : https://maps.apple.com/?daddr=${(+l.lat).toFixed(6)},${(+l.lng).toFixed(6)}`].filter(Boolean).join('\n')};
+    notes:[l.tel&&`Tél. : ${l.tel}`,l.besoinsCarte&&`Besoins : ${l.besoinsCarte}`,l.prestation&&`Prestation : ${prestL(l)}`,r.compteRendu&&`Précisions : ${r.compteRendu}`,l.lat&&`Plans : https://maps.apple.com/?daddr=${(+l.lat).toFixed(6)},${(+l.lng).toFixed(6)}`].filter(Boolean).join('\n')};
 }
 const icsEchap=s=>String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\;').replace(/,/g,'\\,').replace(/\r?\n/g,'\\n');
 const icsD=d=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
