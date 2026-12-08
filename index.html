@@ -2386,14 +2386,18 @@ function salutation(l){
   if(!c)return '';
   return ' '+c[1]+(id.nomF?' '+nomPropre(id.nomF):'');
 }
-function openLeadForm(editId){
+let _modeleLead=null;   /* fiche dont on reprend le client pour un nouveau dossier */
+function nouveauDossierClient(id){openLeadForm(0,id);}
+function openLeadForm(editId,modeleId){
   const l=editId?LEADS.find(x=>x.id===editId):null;
+  const m=!l&&modeleId?LEADS.find(x=>x.id===modeleId):null;_modeleLead=m||null;
+  const c=l||m;            /* client : la fiche modifiée, ou celle qu'on reprend */
   const coms=vendeurs();
-  const sel1=l?l.commercialId:session.id;
-  const sel2=l?l.commercialId2:'';
+  const sel1=c?c.commercialId:session.id;
+  const sel2=c?c.commercialId2:'';
   const comOptions=coms.map(c=>`<option value="${c.id}" ${sel1===c.id?'selected':''}>${esc(c.name)}${c.role==='direction'?' (direction)':''}</option>`).join('');
   const com2Options=`<option value="">— aucun —</option>`+coms.map(c=>`<option value="${c.id}" ${sel2===c.id?'selected':''}>${esc(c.name)}${c.role==='direction'?' (direction)':''}</option>`).join('');
-  const idt=l?identite(l):{civ:'',prenom:'',nomF:''},typ=l&&l.typeClient||'',ent=l&&l.entreprise||{};
+  const idt=c?identite(c):{civ:'',prenom:'',nomF:''},typ=c&&c.typeClient||'',ent=c&&c.entreprise||{};
   const body=`
     <div class="form-row">
       <div class="field" style="max-width:230px"><label>Civilité</label><select id="lf-civ" onchange="majTypeClient()"><option value="">—</option>${CIVILITES.map(c=>`<option value="${c[0]}" ${!typ&&idt.civ===c[0]?'selected':''}>${c[0]}</option>`).join('')}
@@ -2421,27 +2425,27 @@ function openLeadForm(editId){
     </div>
     <div class="form-row">
       <div class="field"><label id="lf-nomf-l">Nom *</label><input id="lf-nomf" value="${esc(idt.nomF)}" placeholder="Nom de famille" autocapitalize="words"></div>
-      <div class="field"><label>Téléphone</label><input id="lf-tel" value="${l?esc(l.tel):''}" placeholder="06 ..."></div>
+      <div class="field"><label>Téléphone</label><input id="lf-tel" value="${c?esc(c.tel):''}" placeholder="06 ..."></div>
     </div>
-    <div class="field"><label>E-mail</label><input id="lf-email" type="email" value="${l?esc(l.email||''):''}" placeholder="facultatif"></div>
-    <div class="field"><label id="lf-adresse-l">Adresse du chantier</label><input id="lf-adresse" value="${l?esc(l.adresse||''):''}" placeholder="N° et rue"></div>
+    <div class="field"><label>E-mail</label><input id="lf-email" type="email" value="${c?esc(c.email||''):''}" placeholder="facultatif"></div>
+    <div class="field"><label id="lf-adresse-l">Adresse du chantier</label><input id="lf-adresse" value="${c?esc(c.adresse||''):''}" placeholder="N° et rue"></div>
     <div class="form-row">
-      <div class="field"><label>Ville</label><input id="lf-ville" value="${l?esc(l.ville||''):''}"></div>
-      <div class="field"><label>Code postal</label><input id="lf-cp" value="${l?esc(l.cp||''):''}" placeholder="51000"></div>
+      <div class="field"><label>Ville</label><input id="lf-ville" value="${c?esc(c.ville||''):''}"></div>
+      <div class="field"><label>Code postal</label><input id="lf-cp" value="${c?esc(c.cp||''):''}" placeholder="51000"></div>
     </div>
     <div class="form-row">
       <div class="field"><label>Prestation souhaitée</label><select id="lf-prestation" onchange="bascPrestAutre(this,'lf-prest-autre')">${PRESTATIONS.map(p=>`<option value="${p.key}" ${l&&l.prestation===p.key?'selected':''}>${esc(p.label)}</option>`).join('')}</select>${champPrestAutre('lf-prest-autre',l?l.prestation:PRESTATIONS[0].key,l&&l.prestationAutre)}</div>
       <div class="field"><label>Montant estimé HT (€)</label><input id="lf-montant" type="number" value="${l?l.montant||'':''}" placeholder="0"></div>
     </div>
-    <div class="field"><label>Source</label><select id="lf-source">${SOURCES.map(s=>`<option value="${s.key}" ${l&&l.source===s.key?'selected':''}>${esc(s.label)}</option>`).join('')}</select></div>
+    <div class="field"><label>Source</label><select id="lf-source">${SOURCES.map(s=>`<option value="${s.key}" ${c&&c.source===s.key?'selected':''}>${esc(s.label)}</option>`).join('')}</select></div>
     <div class="form-row">
       <div class="field"><label>Commercial principal</label><select id="lf-com">${comOptions||`<option value="${session.id}">${esc(titleCase(session.name))}</option>`}</select></div>
       <div class="field"><label>Co-commercial <span class="muted" style="font-weight:400">(CA partagé 50/50)</span></label><select id="lf-com2">${com2Options}</select></div>
     </div>
     <div class="field"><label>Notes</label><textarea id="lf-notes" placeholder="Informations utiles…">${l?esc(l.notes||''):''}</textarea></div>`;
   const foot=`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
-    <button class="btn btn-primary" onclick="submitLead(${editId||0})">${l?'Enregistrer':'Créer le prospect'}</button>`;
-  openModal(l?'Modifier le prospect':'Nouveau prospect', l?esc(l.nom):'Saisissez les informations du prospect', body, foot);
+    <button class="btn btn-primary" onclick="submitLead(${editId||0})">${l?'Enregistrer':m?'Créer le dossier':'Créer le prospect'}</button>`;
+  openModal(l?'Modifier le prospect':m?'Nouveau dossier pour ce client':'Nouveau prospect', l?l.nom:m?m.nom+' : client repris, choisissez la prestation':'Saisissez les informations du prospect', body, foot);
   brancherAdresse('lf');majTypeClient();
 }
 function majTypeClient(){
@@ -2505,7 +2509,7 @@ function submitLead(editId){
   }else if(!val('lf-nomf').trim()){toast('Le nom est obligatoire.','⚠️');return;}
   const tel=val('lf-tel').trim(), email=val('lf-email').trim(), adresse=val('lf-adresse').trim(), ville=val('lf-ville').trim();
   /* Anti-doublon (uniquement en création) */
-  if(!editId){
+  if(!editId&&!_modeleLead){
     const dup=findDuplicate(nom,tel,email,adresse,ville,0);
     if(dup){showDuplicateWarning(dup);return;}
   }
@@ -2544,14 +2548,40 @@ function persistLead(editId){
     const l=LEADS.find(x=>x.id===editId);Object.assign(l,data);
     logAct('Prospect modifié',l.nom);toast('Prospect mis à jour.');
   }else{
+    const m=_modeleLead&&LEADS.find(x=>x.id===_modeleLead.id);
     const l=Object.assign({id:SEQ.lead++, stage:'nouveau', createdAt:todayISO(), lat:null,lng:null}, data);
-    LEADS.push(l);logAct('Nouveau prospect créé',l.nom);toast('Prospect créé.','🎯');
+    if(m){
+      if(!m.clientId)m.clientId='cl'+m.id;l.clientId=m.clientId;
+      if(!pos&&l.adresse===m.adresse&&l.ville===m.ville){l.lat=m.lat||null;l.lng=m.lng||null;}
+    }
+    LEADS.push(l);logAct(m?'Nouveau dossier pour un client existant':'Nouveau prospect créé',l.nom);toast(m?'Nouveau dossier créé pour ce client.':'Prospect créé.','🎯');
+    _modeleLead=null;
+    if(m){saveStore();closeModal();openLeadDetail(l.id);return;}
   }
   saveStore();closeModal();
   const cur=currentView();
   if(cur==='leads')renderLeadsTable();
   else if(cur==='pipeline')renderPipeline();
   else go(cur);
+}
+
+/* ── Dossiers d'un même client (ex. syndic : un dossier par devis) ── */
+function dossiersClient(l){
+  const sir=l.entreprise&&String(l.entreprise.siren||'').replace(/\D/g,'');
+  const vus=new Set(myLeads().map(x=>x.id));
+  return LEADS.filter(x=>x.id!==l.id&&!x.anonymise&&vus.has(x.id)&&((l.clientId&&x.clientId===l.clientId)||(sir&&sir.length===9&&x.entreprise&&String(x.entreprise.siren||'').replace(/\D/g,'')===sir&&(!l.entreprise.copro||!x.entreprise.copro||l.entreprise.copro===x.entreprise.copro))))
+    .sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+function htmlDossiersClient(l){
+  const D=dossiersClient(l);
+  return `<div style="background:var(--bleu-pale);border-radius:var(--r-s);padding:10px 12px;margin:10px 0">
+    <div class="flex" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+      <span style="font-size:13px;font-weight:600">${D.length?`Autres dossiers de ce client (${D.length})`:'Un autre devis pour ce client ?'}</span>
+      <button class="btn btn-outline btn-sm" onclick="nouveauDossierClient(${l.id})">+ Nouveau dossier pour ce client</button></div>
+    ${D.map(x=>`<div class="flex" style="justify-content:space-between;align-items:center;gap:8px;margin-top:8px;cursor:pointer;flex-wrap:wrap" onclick="openLeadDetail(${x.id})">
+      <span style="font-size:13px">${prestDot(x.prestation)}${esc(prestL(x))}${x.montant?' · '+fmtMoney(x.montant)+' HT':''}<span class="muted"> · créé le ${fmtDate(x.createdAt)}</span></span>
+      <span class="chip ${stageChipCls(x.stage)}"><span class="dot"></span>${esc(stage(x.stage).label)}</span></div>`).join('')}
+  </div>`;
 }
 
 /* ── Détail d'un prospect ── */
@@ -2590,6 +2620,7 @@ function openLeadDetail(id){
       <div class="field"><label>Changer d'étape</label><select onchange="changeStage(${l.id},this.value)">${stageOpts}</select></div>
       <div class="field"><label>Montant HT (€)</label><input type="number" value="${l.montantHT||l.montant||0}" onchange="updateLeadField(${l.id},'montant',parseFloat(this.value)||0);if(LEADS.find(x=>x.id===${l.id}).stage==='signe')updateLeadField(${l.id},'montantHT',parseFloat(this.value)||0)"></div>
     </div>
+    ${htmlDossiersClient(l)}
     ${bandeauEntrant(l)}
     ${['devis','nego'].includes(l.stage)?htmlSuiviLead(l):''}
     <div class="sec-lbl" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between">Coordonnées<span style="font-size:11px;text-transform:none;letter-spacing:0;font-weight:500;display:flex;align-items:center;color:var(--gris)">Tout copier${btnCopie(texteFicheLead(l),'Copier toute la fiche')}</span></div>
@@ -5459,7 +5490,7 @@ async function openRgpd(){
     `<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>${total?`<button class="btn btn-danger" onclick="lancerPurgeRgpd()">Anonymiser ${total>1?'ces '+total+' fiches':'cette fiche'}</button>`:''}`);
 }
 function anonymiserLead(l,quand){
-  const garder=['id','typeClient','stage','createdAt','signedAt','montant','montantHT','tva','prestation','prestationAutre','source','commercialId','commercialId2','ville','cp','porteId','lostReason','etapeDepuis','_etapeVue','devisDate','type','besoinsCarte','maj','majPar'];
+  const garder=['id','typeClient','stage','createdAt','signedAt','montant','montantHT','tva','prestation','prestationAutre','clientId','source','commercialId','commercialId2','ville','cp','porteId','lostReason','etapeDepuis','_etapeVue','devisDate','type','besoinsCarte','maj','majPar'];
   const g={};for(const k of garder)if(l[k]!==undefined)g[k]=l[k];
   if(l.relances)g.relances=l.relances.map(r=>({le:r.le}));
   Object.assign(g,{nom:NOM_ANONYME,civ:'',prenom:'',nomF:'',tel:'',email:'',adresse:'',notes:'',lat:null,lng:null,anonymise:quand||todayISO()});
