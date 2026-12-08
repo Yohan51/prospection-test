@@ -581,7 +581,7 @@ tbody tr:hover{background:var(--bleu-pale);}
 }
 
 /* ── Modale ── */
-.modal-bd{position:fixed;inset:0;background:rgba(19,41,61,.52);backdrop-filter:blur(2px);z-index:200;display:none;align-items:center;justify-content:center;padding:18px;}
+.modal-bd{position:fixed;inset:0;background:rgba(19,41,61,.52);backdrop-filter:blur(2px);z-index:650;display:none;align-items:center;justify-content:center;padding:18px;}
 .modal-bd.open{display:flex;}
 .modal{background:var(--blanc);border-radius:var(--r-l);width:100%;max-width:580px;max-height:92vh;display:flex;flex-direction:column;box-shadow:var(--ombre-l);animation:pop .22s cubic-bezier(.3,1.3,.6,1);}
 .modal-lg{max-width:760px;}
@@ -612,7 +612,7 @@ tbody tr:hover{background:var(--bleu-pale);}
 .search .s-ic{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--gris);font-size:14px;}
 
 /* ── Toast ── */
-.toast-stack{position:fixed;bottom:22px;right:22px;z-index:600;display:flex;flex-direction:column;gap:9px;}
+.toast-stack{position:fixed;bottom:22px;right:22px;z-index:800;display:flex;flex-direction:column;gap:9px;}
 .toast{background:var(--encre);color:#fff;padding:12px 17px;border-radius:var(--r-s);font-size:13px;box-shadow:var(--ombre-l);display:flex;align-items:center;gap:9px;transform:translateX(120%);opacity:0;transition:all .35s cubic-bezier(.3,1.3,.6,1);max-width:340px;}
 .toast.show{transform:none;opacity:1;}
 .toast .t-dot{width:7px;height:7px;border-radius:50%;background:var(--vert);flex-shrink:0;}
@@ -3041,7 +3041,7 @@ function r1CroquisBody(){
   <p class="r1-sub" style="margin-top:10px">Outils : stylo, trait droit, cote en mètres et texte.</p>`;
 }
 function r1Calques(){if(!Array.isArray(_r1.data.croquisCalques))_r1.data.croquisCalques=[];return _r1.data.croquisCalques;}
-function r1NewCroquis(bg){openDraw({bg:bg||'grid',photo:true,title:bg?'Croquis sur photo':'Croquis à main levée',onsave:(d,cal)=>{_r1.data.croquis.push(d);r1Calques()[_r1.data.croquis.length-1]=cal;r1SaveSoon();r1RenderBody();r1Touch();}});}
+function r1NewCroquis(bg){openDraw({bg:bg||'grid',photo:true,title:bg?'Croquis sur photo':'Croquis à main levée',suivant:bg=>r1NewCroquis(bg),onsave:(d,cal)=>{_r1.data.croquis.push(d);r1Calques()[_r1.data.croquis.length-1]=cal;r1SaveSoon();r1RenderBody();r1Touch();}});}
 /* ═══ Croquis depuis le tableau de bord ═══
    Rattaché à un prospect : il s'ajoute à sa fiche R1 (comme depuis la fiche).
    Libre : il n'est pas gardé, on le partage ou on l'enregistre en JPG à la fin. */
@@ -3063,7 +3063,10 @@ function openCroquisRapide(){
 function croquisRapidePhoto(ev){const file=ev.target.files&&ev.target.files[0];ev.target.value='';if(!file)return;compressPhoto(file,data=>croquisRapide(data));}
 function croquisRapide(bg){
   const id=+val('cr-lead')||0,l=id?LEADS.find(x=>x.id===id):null;closeModal();
-  openDraw({bg:bg||'grid',photo:true,title:l?'Croquis — '+l.nom:'Croquis libre',nom:'Croquis'+(l?' '+l.nom:''),
+  croquisPour(l,bg);
+}
+function croquisPour(l,bg){
+  openDraw({bg:bg||'grid',photo:true,title:l?'Croquis — '+l.nom:'Croquis libre',nom:'Croquis'+(l?' '+l.nom:''),suivant:l?bg=>croquisPour(l,bg):null,
     onsave:(d,cal)=>{
       if(l){r1EnsureData(l);l.r1.croquis.push(d);(Array.isArray(l.r1.croquisCalques)?l.r1.croquisCalques:(l.r1.croquisCalques=[]))[l.r1.croquis.length-1]=cal;
         l.r1.updatedAt=todayISO();logAct('Croquis ajouté',l.nom);saveStore();
@@ -3080,7 +3083,7 @@ function croquisLibreExport(mode){
   donnerFichier(blob,nom,'Croquis');
 }
 function r1CroquisPhoto(ev){const file=ev.target.files&&ev.target.files[0];ev.target.value='';if(!file)return;compressPhoto(file,data=>r1NewCroquis(data));}
-function r1EditCroquis(i){const cal=r1Calques()[i];openDraw({bg:_r1.data.croquis[i],calque:cal||null,photo:true,title:'Modifier le croquis',onsave:(d,c)=>{_r1.data.croquis[i]=d;r1Calques()[i]=c;r1SaveSoon();r1RenderBody();}});}
+function r1EditCroquis(i){const cal=r1Calques()[i];openDraw({bg:_r1.data.croquis[i],calque:cal||null,photo:true,title:'Modifier le croquis',suivant:bg=>r1NewCroquis(bg),onsave:(d,c)=>{_r1.data.croquis[i]=d;r1Calques()[i]=c;r1SaveSoon();r1RenderBody();}});}
 function r1DelCroquis(i){confirmModal('Supprimer le croquis','Retirer ce croquis ?',()=>{_r1.data.croquis.splice(i,1);r1Calques().splice(i,1);r1SaveSoon();r1RenderBody();r1Touch();},'Supprimer',true);}
 
 /* ── Récap / préconisations / signature ── */
@@ -3309,12 +3312,13 @@ function openDraw(opts){
       <button class="draw-btn" onclick="drawExporter('jpg')" title="Enregistrer le croquis en image JPG">⤓ JPG</button></div>`}
       <div class="draw-grp"><button class="draw-btn" onclick="drawClear()">Tout effacer</button>
       <button class="draw-btn" onclick="drawCancel()">Fermer</button>
+      ${opts.suivant?`<button class="draw-btn" onclick="drawSaveEtNouveau()" title="Enregistrer ce croquis et en commencer un autre">✓ Valider + nouveau</button>`:''}
       <button class="draw-btn go" onclick="drawSave()">Valider</button></div>
     </div>
     <div class="draw-hint" id="draw-hint"></div>
     <div class="draw-canvas-wrap" id="draw-wrap"><canvas id="draw-cv"></canvas><div class="draw-input" id="draw-input" hidden></div></div>`;
   _draw={tool:'pen',color:sign?'#1a2430':'#0C508C',size:sign?3:4,strokes:cal?JSON.parse(JSON.stringify(cal.strokes||[])):[],cur:null,
-    bg:cal?cal.bg:opts.bg,img:null,onsave:opts.onsave,nom:opts.nom||((opts.photo?'Croquis':'Photo annotee')+(typeof _r1!=='undefined'&&_r1&&_r1.lead?' '+_r1.lead.nom:'')),fit:null,sign,undo:[],redo:[],sel:-1,drag:null,ancienBox:cal?cal.box:null};
+    bg:cal?cal.bg:opts.bg,img:null,onsave:opts.onsave,suivant:opts.suivant||null,nom:opts.nom||((opts.photo?'Croquis':'Photo annotee')+(typeof _r1!=='undefined'&&_r1&&_r1.lead?' '+_r1.lead.nom:'')),fit:null,sign,undo:[],redo:[],sel:-1,drag:null,ancienBox:cal?cal.box:null};
   drawHint();drawMajHisto();
   requestAnimationFrame(()=>drawInit());
 }
@@ -3519,6 +3523,18 @@ async function drawExporter(mode){
   }
   await donnerFichier(blob,nom,_draw.nom);
 }
+/* Enregistre le croquis puis en ouvre aussitôt un nouveau, vierge (même client) */
+let _drawSuite=null;
+function drawSaveEtNouveau(){
+  _drawSuite=_draw.suivant;drawSave();if(!_drawSuite)return;
+  setTimeout(()=>openModal('Croquis enregistré','Sur quel fond faire le croquis suivant ?',`
+    <div class="cr-choix">
+      <button class="r1-addtile" onclick="closeModal();_drawSuite()">${icon('edit',30)}<span style="font-size:13px;font-weight:600">Sur grille</span></button>
+      <label class="r1-addtile">${icon('camera',30)}<span style="font-size:13px;font-weight:600">Sur photo<br><span style="font-weight:400">(appareil)</span></span><input type="file" accept="image/*" capture="environment" style="display:none" onchange="drawSuitePhoto(event)"></label>
+      <label class="r1-addtile">${icon('photo',30)}<span style="font-size:13px;font-weight:600">Sur photo<br><span style="font-weight:400">(galerie)</span></span><input type="file" accept="image/*" style="display:none" onchange="drawSuitePhoto(event)"></label>
+    </div>`,`<button class="btn btn-ghost" onclick="closeModal()">Terminé</button>`),60);
+}
+function drawSuitePhoto(ev){const f=ev.target.files&&ev.target.files[0];ev.target.value='';if(!f||!_drawSuite)return;closeModal();compressPhoto(f,d=>_drawSuite(d));}
 function drawSave(){
   if(_draw.input)drawInputOk();_draw.sel=-1;drawRedraw();   /* image finale sans cadre de sélection */
   const out=_draw.cv.toDataURL('image/jpeg',0.82),cb=_draw.onsave;
