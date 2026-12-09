@@ -6000,7 +6000,8 @@ function ligneTache(t,avecQui){
   return `<div class="tc-l${t.fait?' fait':''}">
     <span class="tc-c${t.fait?' on':''}" role="checkbox" aria-checked="${!!t.fait}" onclick="cocherTache('${t.id}')">${t.fait?'✓':''}</span>
     <div style="flex:1;min-width:0"><div class="tc-t" onclick="openTache('${t.id}')">${esc(t.titre)}</div>
-      <div class="tc-s">${t.date?`<span style="${retard?'color:var(--rouge);font-weight:600':''}">${retard?'En retard · ':''}${esc(libelleEcheance(t))}</span>`:''}${l?`${t.date?' · ':''}<a href="#" onclick="event.preventDefault();openLeadDetail(${l.id})">${esc(l.nom)}</a>`:''}${qui?` · ${esc(qui.name)}`:''}${t.note?` · ${esc(t.note.slice(0,80))}${t.note.length>80?'…':''}`:''}</div></div>
+      <div class="tc-s">${t.date?`<span style="${retard?'color:var(--rouge);font-weight:600':''}">${retard?'En retard · ':''}${esc(libelleEcheance(t))}</span>`:''}${t.reports?` <span title="Reportée ${t.reports} fois">· ↻${t.reports}</span>`:''}${l?`${t.date?' · ':''}<a href="#" onclick="event.preventDefault();openLeadDetail(${l.id})">${esc(l.nom)}</a>`:''}${qui?` · ${esc(qui.name)}`:''}${t.note?` · ${esc(t.note.slice(0,80))}${t.note.length>80?'…':''}`:''}</div>
+      ${!t.fait&&t.date&&t.date<=todayISO()?`<div class="flex gap" style="margin-top:6px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="reporterTache('${t.id}',1)">→ Demain</button><button class="btn btn-ghost btn-sm" onclick="openReport('${t.id}')">📅 Autre date…</button></div>`:''}</div>
   </div>`;
 }
 VIEWS.taches=function(){
@@ -6026,6 +6027,27 @@ VIEWS.taches=function(){
     ${TC.voirFaites&&faites.length?`<div class="card"><div class="card-hd"><div><h3>Faites</h3></div></div><div class="card-bd">${faites.slice(0,100).map(t=>ligneTache(t,avecQui)).join('')}</div></div>`:''}`;
 };
 VIEW_AFTER.taches=function(){const i=document.getElementById('tq-titre');if(i&&!agMobile())i.focus();};
+/* Report : la tâche quitte son ancien jour (agenda de l'appli, du téléphone et Google) et passe au nouveau */
+function reporterTache(id,jours,dateChoisie){
+  const t=TACHES.find(x=>x.id===id);if(!t)return;
+  const nouv=dateChoisie||agIso(new Date(Date.now()+jours*864e5));
+  if(!nouv||nouv===t.date){toast('Choisissez une autre date.','⚠️');return;}
+  if(!t.dateInitiale)t.dateInitiale=t.date;
+  t.date=nouv;t.reports=(t.reports||0)+1;
+  logAct('Tâche reportée',t.titre);saveStore();majPastilles();
+  if(document.getElementById('modal-bd').classList.contains('open')){if(_leadOuvert&&t.leadId===_leadOuvert)openLeadDetail(_leadOuvert);else closeModal();}
+  toast(`Tâche reportée au ${libelleEcheance(t).toLowerCase()}.`,'↻');
+  rafraichirVue();if(typeof majJournee==='function')majJournee();
+  if(synchroActive())synchroniser();
+}
+function openReport(id){
+  const t=TACHES.find(x=>x.id===id);if(!t)return;
+  const dem=agIso(new Date(Date.now()+864e5));
+  openModal('Reporter la tâche',t.titre,`
+    <div class="flex gap" style="flex-wrap:wrap;margin-bottom:12px">${[[1,'Demain'],[2,'Après-demain'],[7,'Dans une semaine']].map(([j,x])=>`<button class="btn btn-outline btn-sm" onclick="reporterTache('${id}',${j})">${x}</button>`).join('')}</div>
+    <div class="field"><label>Ou le</label><input type="date" id="rp-date" value="${dem}" min="${todayISO()}"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="reporterTache('${id}',0,val('rp-date'))">Reporter</button>`);
+}
 function nouvelleTache(d){
   const t=Object.assign({id:'t'+SEQ.tache++,titre:'',note:'',date:'',heure:'',pour:session.id,par:session.id,leadId:null,fait:false,faitLe:'',creeLe:new Date().toISOString()},d);
   TACHES.push(t);return t;
@@ -6059,6 +6081,7 @@ function openTache(id,pre){
     </div>
     <div class="field"><label>Notes</label><textarea id="tf-note" rows="3">${esc(d.note||'')}</textarea></div>`,
     `${t?`<button class="btn btn-ghost" style="margin-right:auto;color:var(--rouge)" onclick="supprimerTache('${t.id}')">Supprimer</button>
+      ${!t.fait&&t.date?`<button class="btn btn-outline" onclick="openReport('${t.id}')">📅 Reporter</button>`:''}
       <button class="btn btn-outline" onclick="cocherTache('${t.id}')">${t.fait?'↩ Pas faite':'✓ Faite'}</button>`:'<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>'}
      <button class="btn btn-primary" onclick="enregistrerTache(${t?`'${t.id}'`:'null'})">Enregistrer</button>`);
   setTimeout(()=>{const i=document.getElementById('tf-titre');if(i&&!d.titre)i.focus();},60);
