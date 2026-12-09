@@ -6079,10 +6079,11 @@ function supprimerTache(id){
   const t=TACHES.find(x=>x.id===id);if(!t)return;
   confirmModal('Supprimer la tâche',`« ${t.titre} » sera supprimée.`,()=>{TACHES=TACHES.filter(x=>x.id!==id);saveStore();majPastilles();toast('Tâche supprimée.','🗑️');rafraichirVue();if(typeof majJournee==='function')majJournee();});
 }
-function htmlTachesJour(){
-  const auj=todayISO(),L=tachesDe(session.id).filter(t=>!t.fait&&t.date&&t.date<=auj).sort((a,b)=>a.date.localeCompare(b.date)||(a.heure||'99').localeCompare(b.heure||'99'));
+function htmlTachesJour(demain){
+  const auj=todayISO(),dem=agIso(new Date(Date.now()+864e5));
+  const L=tachesDe(session.id).filter(t=>!t.fait&&t.date&&(demain?t.date===dem:t.date<=auj)).sort((a,b)=>a.date.localeCompare(b.date)||(a.heure||'99').localeCompare(b.heure||'99'));
   if(!L.length)return '';
-  return `<div class="sec-lbl" style="margin-top:18px">Mes tâches du jour (${L.length})</div>${L.map(t=>ligneTache(t,false)).join('')}`;
+  return `<div class="sec-lbl" style="margin-top:18px">${demain?'Mes tâches de demain':'Mes tâches du jour'} (${L.length})</div>${L.map(t=>ligneTache(t,false)).join('')}`;
 }
 function htmlTachesLead(l){
   const L=TACHES.filter(t=>t.leadId===l.id).sort((a,b)=>(a.fait-b.fait)||(a.date||'9999').localeCompare(b.date||'9999'));
@@ -6759,7 +6760,7 @@ function wMaJournee(){
 function majJournee(){const z=document.getElementById('w-journee');if(z)z.innerHTML=htmlJourneePf();}
 function choisirJour(k){_mjJour=k;majJournee();}
 function htmlJourneePf(){
-  const dec=_mjJour==='dem'?1:0,l=rdvsJournee(dec),nA=rdvsJournee(0).length,nD=rdvsJournee(1).length;
+  const dec=_mjJour==='dem'?1:0,l=rdvsJournee(dec),dem=agIso(new Date(Date.now()+864e5)),mesT=session?tachesDe(session.id).filter(t=>!t.fait&&t.date):[],nA=rdvsJournee(0).length+mesT.filter(t=>t.date<=todayISO()).length,nD=rdvsJournee(1).length+mesT.filter(t=>t.date===dem).length;
   const prochain=dec?null:l.find(x=>!x.passe);
   const onglets=`<div class="flex gap" style="flex-wrap:wrap">${[['auj',`Aujourd’hui (${nA})`],['dem',`Demain (${nD})`]].map(([k,t])=>`<button class="btn btn-sm ${_mjJour===k?'btn-primary':'btn-outline'}" onclick="choisirJour('${k}')">${t}</button>`).join('')}</div>`;
   const items=l.map(x=>{
@@ -6781,7 +6782,7 @@ function htmlJourneePf(){
           ${(ld.devis||[]).length?`<button class="btn btn-outline btn-sm" onclick="ouvrirDevisPdf(${ld.id})">Devis PDF</button>`:''}
         </div></div></div>`;
   }).join('');
-  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?'':htmlLeadsArappeler()+htmlTachesJour()+htmlRappels()+htmlRelances()}`,
+  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?htmlTachesJour(1):htmlLeadsArappeler()+htmlTachesJour()+htmlRappels()+htmlRelances()}`,
     `<button class="btn btn-outline btn-sm" onclick="go('agenda')">Agenda</button>`);
 }
 
