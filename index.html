@@ -222,6 +222,11 @@ a{color:inherit;text-decoration:none;}
 .ag-maint::before{content:'';position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--rouge)}
 .ag-aide{font-size:11.5px;padding:8px 12px;margin:0;border-top:1px solid #EEF1F4}
 .ag-res{max-height:50vh;overflow:auto}
+.ag-rp-tache{--c:#2E7D5B;background:#EAF5EF;color:#1E5A40}.ag-rp-tache.fait{opacity:.55;text-decoration:line-through}.ag-rp-tache.retard{background:#FDECEA;color:#A3352B}
+.tc-l{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--trait)}.tc-l:first-child{border-top:0}
+.tc-c{width:22px;height:22px;border:2px solid var(--bordure,#C9D2DB);border-radius:6px;flex:0 0 22px;display:flex;align-items:center;justify-content:center;cursor:pointer;background:#fff;color:#fff;font-size:14px;margin-top:1px}
+.tc-c.on{background:var(--vert);border-color:var(--vert)}.tc-l.fait .tc-t{text-decoration:line-through;opacity:.55}
+.tc-t{font-weight:600;font-size:14px;cursor:pointer}.tc-s{font-size:12px;color:var(--gris,#6B7682);margin-top:2px}
 .ent-msg{margin-top:8px;font-size:13.5px;white-space:pre-wrap;background:#F6F8FA;border-radius:var(--r-s);padding:8px 10px;max-height:9.5em;overflow:auto}
 .ag-li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid #EEF1F4}
 @media (max-width:700px){.ag-barre>.ag-nav:last-child{width:100%}.ag-barre .seg{width:100%}.ag-barre .seg button{white-space:nowrap;padding:7px 4px}.ag-gl{font-size:0}.ag-gl::after{content:'📞';font-size:12px}.ag-titre{width:100%;margin:4px 0 0}.ag-tete,.ag-rappels,.ag-corps{grid-template-columns:34px repeat(var(--n),minmax(0,1fr))}.ag-hl span{right:3px;font-size:9.5px}.ag-n{font-size:11px}.ag-jn{font-size:16px;width:28px;height:28px;line-height:28px}}
@@ -826,6 +831,7 @@ const NAV={
     {id:'prospects', label:'Prospects'},
     {id:'ventes',    label:'Ventes signées'},
     {id:'agenda',    label:'Agenda'},
+    {id:'taches',    label:'Tâches'},
     {cat:'Chantiers'},
     {id:'chantiers', label:'Chantiers'},
     {id:'planning',  label:'Planning'},
@@ -840,12 +846,14 @@ const NAV={
     {id:'prospects', label:'Mes prospects'},
     {id:'ventes',    label:'Mes ventes'},
     {id:'agenda',    label:'Mon agenda'},
+    {id:'taches',    label:'Mes tâches'},
   ],
   technique:[
     {cat:'Chantiers'},
     {id:'dashboard', label:'Vue technique'},
     {id:'chantiers', label:'Chantiers'},
     {id:'planning',  label:'Planning'},
+    {id:'taches',    label:'Mes tâches'},
     {id:'equipe',    label:'Équipe'},
   ],
   operateur:[
@@ -862,6 +870,7 @@ const SVG={
   leads:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/>',
   pipeline:'<path d="M3 5h18M6 12h12M10 19h4"/>',
   ventes:'<path d="M20 6 9 17l-5-5"/>',
+  taches:'<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="m8 12 3 3 5-6"/>',
   entrants:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   agenda:'<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9h18M8 2.5v4M16 2.5v4"/>',
   chantiers:'<path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6"/>',
@@ -960,7 +969,8 @@ let CHANTIERS=[];
 /* Trésorerie : charges & encaissements */
 let CHARGES=[];
 let ENCAISSEMENTS=[];
-let ENTRANTS=[];        /* leads entrants (site, Facebook, Instagram, appels…) avant attribution */
+let ENTRANTS=[];
+let TACHES=[];          /* to-do : {id,titre,note,date,heure,pour,par,leadId,fait,faitLe,creeLe} */        /* leads entrants (site, Facebook, Instagram, appels…) avant attribution */
 /* Pilotage mensuel : saisie CA facturé TTC + achats par mois, par exercice.
    Exercice glissant OCT→SEPT (BTP). Clé = année civile du mois d'octobre.
    PILOTAGE[annee] = { tvaCA:10, mois:[{caTTC, achats} x12] }  index 0=OCT … 11=SEPT */
@@ -1061,11 +1071,11 @@ let DASH={}; /* configuration du tableau de bord par rôle : {role:[widgetId,...
 ═══════════════════════════════════════════════════════════ */
 let _dernierId=0;
 function nouvelId(){let n=Date.now()*1000+Math.floor(Math.random()*1000);if(n<=_dernierId)n=_dernierId+1;_dernierId=n;return n;}
-const SEQ={};['lead','rdv','chantier','charge','enc','entrant'].forEach(k=>Object.defineProperty(SEQ,k,{get:nouvelId,set(){},enumerable:true}));
+const SEQ={};['lead','rdv','chantier','charge','enc','entrant','tache'].forEach(k=>Object.defineProperty(SEQ,k,{get:nouvelId,set(){},enumerable:true}));
 let SUPPR=[];      /* [{col,id,maj,par}] fiches supprimées */
 let MAJ_GLOBAL={}; /* {PILOTAGE,DASH,STAGES : date de dernière modification} */
 let MIGR={};       /* anciens numéros → nouveaux identifiants, par collection */
-const COLS={LEADS:()=>LEADS,RDVS:()=>RDVS,CHANTIERS:()=>CHANTIERS,CHARGES:()=>CHARGES,ENCAISSEMENTS:()=>ENCAISSEMENTS,ENTRANTS:()=>ENTRANTS,TEAM:()=>TEAM};
+const COLS={LEADS:()=>LEADS,RDVS:()=>RDVS,CHANTIERS:()=>CHANTIERS,CHARGES:()=>CHARGES,ENCAISSEMENTS:()=>ENCAISSEMENTS,ENTRANTS:()=>ENTRANTS,TACHES:()=>TACHES,TEAM:()=>TEAM};
 const GLOBAUX={PILOTAGE:()=>PILOTAGE,DASH:()=>DASH,STAGES:()=>STAGES};
 
 /* ── Photos dans IndexedDB ── */
@@ -1169,7 +1179,7 @@ function loadStore(){
     if(!raw)return false;
     const d=JSON.parse(raw);
     TEAM=d.TEAM||[];LEADS=d.LEADS||[];RDVS=d.RDVS||[];CHANTIERS=d.CHANTIERS||[];
-    CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];ENTRANTS=d.ENTRANTS||[];
+    CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];ENTRANTS=d.ENTRANTS||[];TACHES=d.TACHES||[];
     if(Array.isArray(d.STAGES)&&d.STAGES.length)STAGES=d.STAGES;
     if(d.PILOTAGE&&typeof d.PILOTAGE==='object')PILOTAGE=d.PILOTAGE;
     if(d.DASH&&typeof d.DASH==='object')DASH=d.DASH;
@@ -1378,7 +1388,7 @@ async function connexionServeur(){
   if(premiere&&demoPresente){
     fin();
     confirmModal('Première connexion',`Cet appareil contient ${LEADS.length} prospect(s) et ${CHANTIERS.length} chantier(s) de démonstration. Ils vont être effacés pour ne pas être envoyés au serveur de l’entreprise. (Si vous y aviez saisi de vraies données, annulez et faites d’abord une sauvegarde depuis « Mes données ».)`,()=>{
-      LEADS=[];RDVS=[];CHANTIERS=[];CHARGES=[];ENCAISSEMENTS=[];JOURNAL=[];ENTRANTS=[];SUPPR=[];MAJ_GLOBAL={};
+      LEADS=[];RDVS=[];CHANTIERS=[];CHARGES=[];ENCAISSEMENTS=[];JOURNAL=[];ENTRANTS=[];TACHES=[];SUPPR=[];MAJ_GLOBAL={};
       oublierEmpreintes();suivreChangements(false);try{localStorage.setItem(STORE_KEY+'_demoVidee','1');}catch(e){}
       saveStore(true);suite();
     },'Effacer et continuer',true);
@@ -1417,7 +1427,7 @@ function appliquerEquipe(liste){
 }
 
 /* ── Fusion d'un état reçu ── */
-const COLS_SYNC=['LEADS','RDVS','CHANTIERS','CHARGES','ENCAISSEMENTS','ENTRANTS'], GLOBAUX_SYNC=['PILOTAGE','STAGES'];
+const COLS_SYNC=['LEADS','RDVS','CHANTIERS','CHARGES','ENCAISSEMENTS','ENTRANTS','TACHES'], GLOBAUX_SYNC=['PILOTAGE','STAGES'];
 function remplacerContenu(cible,src){for(const k of Object.keys(cible))delete cible[k];Object.assign(cible,src);}
 function fusionnerEtat(e){
   let n=0;
@@ -1519,7 +1529,7 @@ function rafraichirVue(){
 }
 function etatPourEnvoi(){
   return JSON.stringify({app:'sublime-toit',v:3,appareil:SYNC.appareil,par:session.id,
-    LEADS,RDVS,CHANTIERS,CHARGES,ENCAISSEMENTS,ENTRANTS,PILOTAGE,STAGES,JOURNAL:JOURNAL.slice(0,300),SUPPR,MAJ_GLOBAL,smsAFaire:smsPourRelais(),agendaRdv:agendaPourAbonnement()},remplPhotos);
+    LEADS,RDVS,CHANTIERS,CHARGES,ENCAISSEMENTS,ENTRANTS,TACHES,PILOTAGE,STAGES,JOURNAL:JOURNAL.slice(0,300),SUPPR,MAJ_GLOBAL,smsAFaire:smsPourRelais(),agendaRdv:agendaPourAbonnement()},remplPhotos);
 }
 function synchroniser(manuel){
   if(!synchroActive()||!session)return Promise.resolve(false);
@@ -1548,7 +1558,7 @@ function synchroniser(manuel){
       }
       SYNC.dernier=new Date().toISOString();SYNC.erreur='';garderSync();
       if(recus||_aRafraichir)rafraichirVue();else majBoutonSauvegarde();
-      majPastilles();alerterNouveaux();
+      majPastilles();alerterNouveaux();if(session&&session.role==='direction')importerLeadsMail();
       if(manuel)toast(recus?`Synchronisé : ${recus} changement(s) reçu(s)`:'Synchronisé, tout est à jour','🔄');
       return true;
     }catch(e){
@@ -2622,6 +2632,7 @@ function openLeadDetail(id){
     </div>
     ${htmlDossiersClient(l)}
     ${bandeauEntrant(l)}
+    ${htmlTachesLead(l)}
     ${['devis','nego'].includes(l.stage)?htmlSuiviLead(l):''}
     <div class="sec-lbl" style="margin-top:8px;display:flex;align-items:center;justify-content:space-between">Coordonnées<span style="font-size:11px;text-transform:none;letter-spacing:0;font-weight:500;display:flex;align-items:center;color:var(--gris)">Tout copier${btnCopie(texteFicheLead(l),'Copier toute la fiche')}</span></div>
     <div class="tbl-wrap"><table><tbody>
@@ -3901,6 +3912,7 @@ VIEWS.agenda=function(){
       <div class="ag-nav">
         ${session.role==='direction'?`<select class="ag-sel" onchange="AG.com=this.value;renderAgenda()"><option value="tous">Toute l’équipe</option>${vendeurs().map(c=>`<option value="${c.id}" ${AG.com===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}
         <button class="btn btn-primary btn-sm" onclick="agPlusRdv()">+ RDV</button>
+        <button class="btn btn-outline btn-sm" onclick="openTache(null,{date:AG.vue==='jour'&&AG.ref?agIso(new Date(AG.ref)):todayISO()})">+ Tâche</button>
         <button class="btn btn-outline btn-sm" onclick="openAgendasPerso()" title="Afficher vos agendas personnels (iCloud, Google…)">📅 Agendas</button>
         <div class="seg">${vues.map(([k,t])=>`<button class="${AG.vue===k?'on':''}" onclick="agVue('${k}')">${t}</button>`).join('')}</div>
       </div>
@@ -3954,16 +3966,17 @@ function renderAgenda(){
         <span class="ag-h">${esc(r.heure||'')} · ${r.type==='Autre'?'':r.type}${r.fait?' ✓':''}${com?' · '+esc(com.name.split(' ')[0]):''}</span>
         <span class="ag-n">${r.type==='Autre'?esc(r.titre||'Rendez-vous')+(l.nom?' – '+esc(l.nom):''):(l.typeClient?'🏢 ':'')+esc(l.nom||'Prospect supprimé')}</span>${haut>44&&l.ville?`<span class="ag-v">${esc(l.ville)}</span>`:''}</button>`;
     }).join('');
+    const tj=tachesAgenda().filter(t=>t.date&&((t.date===iso&&(t.fait||iso>=auj))||(iso===auj&&t.date<auj&&!t.fait)));   /* tâche en retard : reportée sur aujourd'hui */
     const rp=rappels.filter(x=>x.c.rappel===iso),pjour=persoJour.filter(x=>x.jour<=iso&&x.jourFin>=iso);
     const j=agJour(iso),libre=Math.max(0,10-liste.reduce((t,r)=>{const d=debutRdv(r),hh=d.getHours()+d.getMinutes()/60;return t+(hh<19&&hh>=9?Math.min(r.duree||60,(19-hh)*60)/60:0);},0));
-    return {iso,j,liste,evts,rp,libre,pjour,occupe:pj.length+pjour.length};
+    return {iso,j,liste,evts,rp,tj,libre,pjour,occupe:pj.length+pjour.length};
   });
   const maint=new Date(),ligneMaint=jours.includes(auj)&&maint.getHours()>=h0&&maint.getHours()<h1?((maint.getHours()-h0)+maint.getMinutes()/60)*H:null;
   box.innerHTML=`<div class="ag-cal" style="--h:${H}px;--n:${jours.length}">
     <div class="ag-tete"><div class="ag-gout"></div>${cols.map(c=>`<div class="ag-jt${c.iso===auj?' auj':''}${c.iso<auj?' passe':''}" onclick="AG.ref=agJour('${c.iso}');agVue('jour')">
       <span class="ag-js">${c.j.toLocaleDateString('fr-FR',{weekday:'short'}).replace('.','')}</span><span class="ag-jn">${c.j.getDate()}</span>
       <span class="ag-jl">${c.liste.length?c.liste.length+' RDV':c.iso<auj?'':c.occupe?'':'libre'}</span></div>`).join('')}</div>
-    ${cols.some(c=>c.rp.length||c.pjour.length)?`<div class="ag-rappels"><div class="ag-gout ag-gl">Journée</div>${cols.map(c=>`<div class="ag-rc">${c.pjour.map(x=>{const qui=session.role==='direction'&&x.pour!==session.id?teamMember(x.pour):null;return `<button class="ag-rp ag-rp-perso" style="--c:${qui?agCouleur(x.pour):'#7A8794'}" onclick="agOuvrirPerso('${x.id}')" title="${esc(x.titre)}">${x.prive?'🔒 ':''}${qui?esc(qui.name.split(' ')[0])+' · ':''}${esc(x.titre)}</button>`;}).join('')}${c.rp.map(x=>`<button class="ag-rp" onclick="openLeadDetail(${x.l.id})" title="${esc(x.c.texte||'')}">📞 ${esc(x.l.nom)}</button>`).join('')}</div>`).join('')}</div>`:''}
+    ${cols.some(c=>c.rp.length||c.pjour.length||c.tj.length)?`<div class="ag-rappels"><div class="ag-gout ag-gl">Journée</div>${cols.map(c=>`<div class="ag-rc">${c.pjour.map(x=>{const qui=session.role==='direction'&&x.pour!==session.id?teamMember(x.pour):null;return `<button class="ag-rp ag-rp-perso" style="--c:${qui?agCouleur(x.pour):'#7A8794'}" onclick="agOuvrirPerso('${x.id}')" title="${esc(x.titre)}">${x.prive?'🔒 ':''}${qui?esc(qui.name.split(' ')[0])+' · ':''}${esc(x.titre)}</button>`;}).join('')}${c.rp.map(x=>`<button class="ag-rp" onclick="openLeadDetail(${x.l.id})" title="${esc(x.c.texte||'')}">📞 ${esc(x.l.nom)}</button>`).join('')}${c.tj.map(t=>`<button class="ag-rp ag-rp-tache${t.fait?' fait':''}${!t.fait&&t.date<auj?' retard':''}" onclick="openTache('${t.id}')" title="${esc(t.titre)}">${t.fait?'☑':'☐'} ${t.heure?esc(t.heure)+' ':''}${session.role==='direction'&&t.pour!==session.id&&teamMember(t.pour)?esc(teamMember(t.pour).name.split(' ')[0])+' · ':''}${esc(t.titre)}</button>`).join('')}</div>`).join('')}</div>`:''}
     <div class="ag-corps" id="ag-corps">
       <div class="ag-gout">${heures.map(h=>`<div class="ag-hl"><span>${h}h</span></div>`).join('')}</div>
       ${cols.map(c=>`<div class="ag-col${c.iso===auj?' auj':''}${c.iso<auj?' passe':''}" data-iso="${c.iso}" onclick="agCreneau(event,'${c.iso}',${h0},${H})">
@@ -5609,7 +5622,7 @@ function carteEnFond(){
 async function exportData(){
   toast('Préparation de la sauvegarde…','⏳');
   let carte=null;try{const w=await carteEnFond();if(w)carte=w.exportPourPlateforme();}catch(e){console.warn(e);}
-  const json=JSON.stringify({app:'sublime-toit',TEAM,LEADS,RDVS,CHANTIERS,CHARGES,ENCAISSEMENTS,ENTRANTS,PILOTAGE,JOURNAL,STAGES,DASH,SUPPR,MAJ_GLOBAL,MIGR,v:3,carte,sauveLe:new Date().toISOString()});
+  const json=JSON.stringify({app:'sublime-toit',TEAM,LEADS,RDVS,CHANTIERS,CHARGES,ENCAISSEMENTS,ENTRANTS,TACHES,PILOTAGE,JOURNAL,STAGES,DASH,SUPPR,MAJ_GLOBAL,MIGR,v:3,carte,sauveLe:new Date().toISOString()});
   const m=session&&teamMember(session.id);
   const nom=nomFichier('sublime-toit-sauvegarde-'+(m?m.name.split(' ')[0]:'')+'-'+todayISO(),'json');
   await donnerFichier(new Blob([json],{type:'application/json'}),nom,'Sauvegarde Sublime Toit');
@@ -5694,7 +5707,7 @@ function oublierServeurConnecte(){
 }
 function viderDonnees(){
   confirmModal('Vider les données',`Supprimer ${LEADS.length} prospect(s), ${RDVS.length} rendez-vous et ${CHANTIERS.length} chantier(s) sur cet appareil ? L’équipe, les étapes et la carte sont conservées. Pensez à sauvegarder avant si vous aviez saisi de vraies données.`,()=>{
-    LEADS=[];RDVS=[];CHANTIERS=[];CHARGES=[];ENCAISSEMENTS=[];JOURNAL=[];ENTRANTS=[];
+    LEADS=[];RDVS=[];CHANTIERS=[];CHARGES=[];ENCAISSEMENTS=[];JOURNAL=[];ENTRANTS=[];TACHES=[];
     SUPPR=[];MAJ_GLOBAL={};oublierEmpreintes();suivreChangements(false);
     try{localStorage.setItem(STORE_KEY+'_demoVidee','1');}catch(e){}
     logAct('Données de démonstration supprimées','');saveStore();majBoutonSauvegarde();
@@ -5711,7 +5724,7 @@ function importData(input){
     confirmModal('Importer la sauvegarde','Remplacer les données actuelles par celles du fichier « '+file.name+' » ? Pensez à exporter une sauvegarde avant si besoin.',()=>{
       try{
         TEAM=d.TEAM||[];LEADS=d.LEADS||[];RDVS=d.RDVS||[];CHANTIERS=d.CHANTIERS||[];
-        CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];ENTRANTS=d.ENTRANTS||[];
+        CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];ENTRANTS=d.ENTRANTS||[];TACHES=d.TACHES||[];
         if(Array.isArray(d.STAGES)&&d.STAGES.length)STAGES=d.STAGES;
         if(d.PILOTAGE&&typeof d.PILOTAGE==='object')PILOTAGE=d.PILOTAGE; else PILOTAGE={};
         if(d.DASH&&typeof d.DASH==='object')DASH=d.DASH;
@@ -5966,6 +5979,118 @@ function relancerSms(id){
   setTimeout(majJournee,400);
 }
 function relanceFaite(id){noterRelance(id,'appel');majJournee();toast('Relance notée : prochain rappel dans '+RELANCE_JOURS+' jours.','✓');}
+/* ═══════════ TÂCHES (to-do) ═══════════
+   Une tâche : un titre, une échéance facultative (date, heure), une personne, un prospect facultatif.
+   Les tâches datées apparaissent dans l'agenda (ligne « Journée ») et dans l'agenda du téléphone. */
+let TC={filtre:'moi',voirFaites:false};
+const tachesDe=qui=>TACHES.filter(t=>t.pour===qui);
+const tachesDues=()=>session?tachesDe(session.id).filter(t=>!t.fait&&t.date&&t.date<=todayISO()):[];
+function tachesAgenda(){
+  if(session.role!=='direction')return tachesDe(session.id);
+  return AG.com&&AG.com!=='tous'?tachesDe(AG.com):TACHES;
+}
+function libelleEcheance(t){
+  if(!t.date)return '';
+  const auj=todayISO(),dem=agIso(new Date(Date.now()+864e5));
+  const j=t.date===auj?'Aujourd’hui':t.date===dem?'Demain':new Date(t.date+'T12:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});
+  return j+(t.heure?' à '+t.heure.replace(':','h'):'');
+}
+function ligneTache(t,avecQui){
+  const l=t.leadId?LEADS.find(x=>x.id===t.leadId):null,qui=avecQui&&teamMember(t.pour),retard=!t.fait&&t.date&&t.date<todayISO();
+  return `<div class="tc-l${t.fait?' fait':''}">
+    <span class="tc-c${t.fait?' on':''}" role="checkbox" aria-checked="${!!t.fait}" onclick="cocherTache('${t.id}')">${t.fait?'✓':''}</span>
+    <div style="flex:1;min-width:0"><div class="tc-t" onclick="openTache('${t.id}')">${esc(t.titre)}</div>
+      <div class="tc-s">${t.date?`<span style="${retard?'color:var(--rouge);font-weight:600':''}">${retard?'En retard · ':''}${esc(libelleEcheance(t))}</span>`:''}${l?`${t.date?' · ':''}<a href="#" onclick="event.preventDefault();openLeadDetail(${l.id})">${esc(l.nom)}</a>`:''}${qui?` · ${esc(qui.name)}`:''}${t.note?` · ${esc(t.note.slice(0,80))}${t.note.length>80?'…':''}`:''}</div></div>
+  </div>`;
+}
+VIEWS.taches=function(){
+  const dir=session.role==='direction',auj=todayISO();
+  let L=TC.filtre==='tous'&&dir?TACHES.slice():tachesDe(TC.filtre==='moi'||!dir?session.id:TC.filtre);
+  const faites=L.filter(t=>t.fait).sort((a,b)=>String(b.faitLe).localeCompare(String(a.faitLe)));
+  L=L.filter(t=>!t.fait).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||(a.heure||'99').localeCompare(b.heure||'99')||String(a.creeLe).localeCompare(String(b.creeLe)));
+  const groupes=[['En retard',L.filter(t=>t.date&&t.date<auj)],['Aujourd’hui',L.filter(t=>t.date===auj)],['À venir',L.filter(t=>t.date>auj)],['Sans date',L.filter(t=>!t.date)]];
+  const avecQui=dir&&TC.filtre==='tous';
+  return `<div class="card" style="margin-bottom:14px"><div class="card-bd">
+      <form class="flex gap" style="flex-wrap:wrap;align-items:flex-end" onsubmit="event.preventDefault();ajoutRapide()">
+        <div class="field" style="flex:1;min-width:200px;margin:0"><label>Nouvelle tâche</label><input id="tq-titre" placeholder="Ex. : envoyer le devis Martin, commander les tuiles…" autocomplete="off"></div>
+        <div class="field" style="margin:0"><label>Pour le</label><input id="tq-date" type="date" value="${auj}"></div>
+        <button class="btn btn-primary" type="submit">Ajouter</button>
+        <button class="btn btn-ghost" type="button" onclick="openTache(null,{titre:val('tq-titre'),date:val('tq-date')})">Plus d’options…</button>
+      </form></div></div>
+    <div class="flex gap" style="justify-content:space-between;flex-wrap:wrap;margin-bottom:10px;align-items:center">
+      ${dir?`<select class="ag-sel" onchange="TC.filtre=this.value;go('taches')"><option value="moi" ${TC.filtre==='moi'?'selected':''}>Mes tâches</option><option value="tous" ${TC.filtre==='tous'?'selected':''}>Toute l’équipe</option>${TEAM.filter(m=>m.id!==session.id).map(m=>`<option value="${m.id}" ${TC.filtre===m.id?'selected':''}>${esc(m.name)}</option>`).join('')}</select>`:'<span></span>'}
+      <label style="font-size:13px;display:flex;gap:6px;align-items:center"><input type="checkbox" ${TC.voirFaites?'checked':''} onchange="TC.voirFaites=this.checked;go('taches')"> Afficher les tâches faites (${faites.length})</label>
+    </div>
+    ${groupes.filter(g=>g[1].length).map(([titre,G])=>`<div class="card" style="margin-bottom:12px"><div class="card-hd"><div><h3 style="${titre==='En retard'?'color:var(--rouge)':''}">${titre}</h3><div class="sub">${G.length} tâche${G.length>1?'s':''}</div></div></div>
+      <div class="card-bd">${G.map(t=>ligneTache(t,avecQui)).join('')}</div></div>`).join('')||`<div class="empty"><div class="em-ic">${icon('taches',40)}</div><b>Rien à faire pour l’instant</b><p>Ajoutez une tâche ci-dessus, depuis l’agenda (+ Tâche) ou depuis la fiche d’un prospect.</p></div>`}
+    ${TC.voirFaites&&faites.length?`<div class="card"><div class="card-hd"><div><h3>Faites</h3></div></div><div class="card-bd">${faites.slice(0,100).map(t=>ligneTache(t,avecQui)).join('')}</div></div>`:''}`;
+};
+VIEW_AFTER.taches=function(){const i=document.getElementById('tq-titre');if(i&&!agMobile())i.focus();};
+function nouvelleTache(d){
+  const t=Object.assign({id:'t'+SEQ.tache++,titre:'',note:'',date:'',heure:'',pour:session.id,par:session.id,leadId:null,fait:false,faitLe:'',creeLe:new Date().toISOString()},d);
+  TACHES.push(t);return t;
+}
+function ajoutRapide(){
+  const titre=val('tq-titre').trim();if(!titre){toast('Écrivez la tâche.','⚠️');return;}
+  nouvelleTache({titre,date:val('tq-date'),pour:session.role==='direction'&&TC.filtre!=='moi'&&TC.filtre!=='tous'?TC.filtre:session.id});
+  saveStore();toast('Tâche ajoutée.','✓');go('taches');majPastilles();
+}
+function cocherTache(id){
+  const t=TACHES.find(x=>x.id===id);if(!t)return;
+  t.fait=!t.fait;t.faitLe=t.fait?new Date().toISOString():'';
+  if(t.fait)logAct('Tâche faite',t.titre);
+  saveStore();majPastilles();
+  if(document.getElementById('modal-bd').classList.contains('open')&&_leadOuvert&&t.leadId===_leadOuvert)openLeadDetail(_leadOuvert);
+  else if(document.getElementById('modal-bd').classList.contains('open'))closeModal();
+  rafraichirVue();if(typeof majJournee==='function')majJournee();
+}
+function openTache(id,pre){
+  const t=id?TACHES.find(x=>x.id===id):null,d=t||Object.assign({titre:'',note:'',date:'',heure:'',pour:session.id,leadId:null},pre||{});
+  const dir=session.role==='direction',leads=myLeads().filter(l=>!l.anonymise).sort((a,b)=>a.nom.localeCompare(b.nom));
+  openModal(t?'Tâche':'Nouvelle tâche',t?(t.fait?'Faite le '+fmtDateTime(t.faitLe):'À faire'):'',`
+    <div class="field"><label>Tâche *</label><input id="tf-titre" value="${esc(d.titre)}" placeholder="Ce qu’il faut faire"></div>
+    <div class="form-row">
+      <div class="field"><label>Pour le</label><input id="tf-date" type="date" value="${esc(d.date||'')}"></div>
+      <div class="field"><label>Heure <span class="muted" style="font-weight:400">(facultatif)</span></label><input id="tf-heure" type="time" value="${esc(d.heure||'')}" step="300"></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Pour qui</label><select id="tf-pour">${TEAM.filter(m=>m.id===session.id||dir||m.role!=='direction'||m.id===d.pour).map(m=>`<option value="${m.id}" ${d.pour===m.id?'selected':''}>${esc(m.name)}${m.id===session.id?' (moi)':''}</option>`).join('')}</select></div>
+      <div class="field"><label>Prospect lié <span class="muted" style="font-weight:400">(facultatif)</span></label><select id="tf-lead"><option value="">—</option>${leads.map(l=>`<option value="${l.id}" ${d.leadId===l.id?'selected':''}>${esc(l.nom)}${l.ville?' – '+esc(l.ville):''}</option>`).join('')}</select></div>
+    </div>
+    <div class="field"><label>Notes</label><textarea id="tf-note" rows="3">${esc(d.note||'')}</textarea></div>`,
+    `${t?`<button class="btn btn-ghost" style="margin-right:auto;color:var(--rouge)" onclick="supprimerTache('${t.id}')">Supprimer</button>
+      <button class="btn btn-outline" onclick="cocherTache('${t.id}')">${t.fait?'↩ Pas faite':'✓ Faite'}</button>`:'<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>'}
+     <button class="btn btn-primary" onclick="enregistrerTache(${t?`'${t.id}'`:'null'})">Enregistrer</button>`);
+  setTimeout(()=>{const i=document.getElementById('tf-titre');if(i&&!d.titre)i.focus();},60);
+}
+function enregistrerTache(id){
+  const titre=val('tf-titre').trim();if(!titre){toast('Écrivez la tâche.','⚠️');return;}
+  const d={titre,date:val('tf-date'),heure:val('tf-date')?val('tf-heure'):'',pour:val('tf-pour')||session.id,leadId:+val('tf-lead')||null,note:val('tf-note').trim()};
+  let t;
+  if(id){t=TACHES.find(x=>x.id===id);Object.assign(t,d);}else{t=nouvelleTache(d);logAct('Tâche créée',titre);}
+  const pourAutre=t.pour!==session.id&&teamMember(t.pour);
+  saveStore();majPastilles();
+  if(_leadOuvert&&t.leadId===_leadOuvert&&!id){openLeadDetail(_leadOuvert);}else closeModal();
+  toast(pourAutre?`Tâche confiée à ${pourAutre.name.split(' ')[0]}.`:'Tâche enregistrée.','✓');
+  rafraichirVue();if(typeof majJournee==='function')majJournee();
+  if(synchroActive())synchroniser();
+}
+function supprimerTache(id){
+  const t=TACHES.find(x=>x.id===id);if(!t)return;
+  confirmModal('Supprimer la tâche',`« ${t.titre} » sera supprimée.`,()=>{TACHES=TACHES.filter(x=>x.id!==id);saveStore();majPastilles();toast('Tâche supprimée.','🗑️');rafraichirVue();if(typeof majJournee==='function')majJournee();});
+}
+function htmlTachesJour(){
+  const auj=todayISO(),L=tachesDe(session.id).filter(t=>!t.fait&&t.date&&t.date<=auj).sort((a,b)=>a.date.localeCompare(b.date)||(a.heure||'99').localeCompare(b.heure||'99'));
+  if(!L.length)return '';
+  return `<div class="sec-lbl" style="margin-top:18px">Mes tâches du jour (${L.length})</div>${L.map(t=>ligneTache(t,false)).join('')}`;
+}
+function htmlTachesLead(l){
+  const L=TACHES.filter(t=>t.leadId===l.id).sort((a,b)=>(a.fait-b.fait)||(a.date||'9999').localeCompare(b.date||'9999'));
+  return `<div class="sec-lbl" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">Tâches${L.length?' ('+L.filter(t=>!t.fait).length+' à faire)':''}
+      <button class="btn btn-outline btn-sm" style="text-transform:none;letter-spacing:0" onclick="openTache(null,{leadId:${l.id},pour:'${l.commercialId||session.id}',date:'${todayISO()}'})">+ Tâche</button></div>
+    ${L.length?`<div style="margin-bottom:8px">${L.map(t=>ligneTache(t,session.role==='direction')).join('')}</div>`:''}`;
+}
+
 /* ═══════════ SUIVI RH (direction seulement) ═══════════
    Trames d'entretien et comptes rendus. Données à part : jamais dans l'état synchronisé avec les autres comptes.
    Stockées sur le Pi (/pf/rh, réservé à la direction) et en copie sur les appareils de la direction (clé « _rh »).
@@ -6267,6 +6392,7 @@ function majPastilles(){
   const set=(id,n)=>{const e=document.querySelector(`[data-pastille="${id}"]`);if(e)e.textContent=n?String(n):'';};
   if(session.role==='direction')set('entrants',entATraiter().length);
   set('dashboard',leadsArappeler().length);
+  set('taches',tachesDues().length);
 }
 function connuAilleurs(e){
   const t=String(e.tel||'').replace(/\D/g,'').slice(-9),m=String(e.email||'').trim().toLowerCase();
@@ -6305,9 +6431,74 @@ VIEWS.entrants=function(){
       <div class="seg">${onglets.map(([k,t])=>`<button class="${_entOnglet===k?'on':''}" onclick="_entOnglet='${k}';go('entrants')">${t}</button>`).join('')}</div>
       <div class="ag-nav">${notif?`<button class="btn btn-outline btn-sm" onclick="demanderNotifs()">🔔 Activer les alertes</button>`:''}<button class="btn btn-primary btn-sm" onclick="openEntrantForm()">+ Saisir un lead</button></div>
     </div>
+    ${_entOnglet==='traiter'?htmlBlocMail():''}
     <div id="ent-corps">${_entOnglet==='stats'?htmlStatsEntrants():_entOnglet==='attribues'?htmlEntAttribues():_entOnglet==='ecartes'?htmlEntEcartes():htmlEntATraiter()}</div>`;
 };
-VIEW_AFTER.entrants=function(){clearInterval(window._entTimer);window._entTimer=setInterval(()=>{if(currentView()==='entrants'&&_entOnglet==='traiter'&&!document.getElementById('modal-bd').classList.contains('open'))go('entrants');else if(currentView()!=='entrants')clearInterval(window._entTimer);},60000);};
+VIEW_AFTER.entrants=function(){importerLeadsMail(true);clearInterval(window._entTimer);window._entTimer=setInterval(()=>{if(currentView()==='entrants'&&_entOnglet==='traiter'&&!document.getElementById('modal-bd').classList.contains('open'))go('entrants');else if(currentView()!=='entrants')clearInterval(window._entTimer);},60000);};
+/* ── Réception automatique : le Pi lit la boîte des leads (libellé « Leads ») ; on récupère ses leads ici ── */
+let LEADS_MAIL={charge:false,config:null,etat:{},n:0,erreurReseau:''};
+let _importEnCours=false,_importDernier=0;
+async function importerLeadsMail(rafraichir){
+  if(!session||session.role!=='direction'||!synchroActive()||_importEnCours)return;
+  if(!rafraichir&&Date.now()-_importDernier<60000)return;
+  _importEnCours=true;_importDernier=Date.now();
+  try{
+    const r=await appelServeur('/pf/leads'),d=await r.json();
+    LEADS_MAIL={charge:true,config:d.config,etat:d.etat||{},n:(d.leads||[]).length,erreurReseau:''};
+    const connus=new Set(ENTRANTS.map(e=>e.id)),supp=new Set(SUPPR.filter(x=>x.col==='ENTRANTS').map(x=>String(x.id)));
+    let n=0;
+    for(const x of d.leads||[]){
+      if(connus.has(x.id)||supp.has(String(x.id)))continue;
+      ENTRANTS.push({id:x.id,recu:x.recu,source:SOURCES_ENTRANTS.includes(x.source)?x.source:'mail',civ:'',prenom:x.prenom||'',nomF:x.nomF||'',nom:x.nom||x.tel||'Sans nom',
+        tel:x.tel||'',email:x.email||'',adresse:x.adresse||'',cp:x.cp||'',ville:x.ville||'',message:x.message||'',statut:'a_traiter',par:'mail',sujet:x.sujet||''});
+      n++;
+    }
+    if(n){saveStore();majPastilles();alerterNouveaux();if(synchroActive())synchroniser();}
+    if(currentView()==='entrants'&&!document.getElementById('modal-bd').classList.contains('open')&&(n||rafraichir))go('entrants');
+  }catch(e){LEADS_MAIL.erreurReseau=e.message;LEADS_MAIL.charge=true;}
+  finally{_importEnCours=false;}
+}
+function htmlBlocMail(){
+  if(!synchroActive())return '';
+  const M=LEADS_MAIL,c=M.config||{},e=M.etat||{};
+  if(!M.charge)return '';
+  if(M.erreurReseau)return `<div class="card" style="margin-bottom:12px"><div class="card-bd" style="font-size:13px">📬 Réception automatique : ${esc(M.erreurReseau)}</div></div>`;
+  if(!c.adresse||!c.actif)return `<div class="card" style="margin-bottom:12px;border:1px dashed var(--bordure)"><div class="card-bd flex" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div style="font-size:13px">📬 <b>Réception automatique</b> : les demandes envoyées à la boîte des leads arrivent ici toutes seules.</div>
+    <button class="btn btn-primary btn-sm" onclick="openReglageMail()">Configurer</button></div></div>`;
+  const quand=e.dernier?new Date(e.dernier):null;
+  return `<div class="card" style="margin-bottom:12px"><div class="card-bd flex" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div style="font-size:13px">📬 <b>${esc(c.adresse)}</b> · dossier « ${esc(c.dossier)} »<br>
+      ${e.erreur?`<span class="chip chip-rouge" style="margin-top:4px">⚠️ ${esc(e.erreur)}</span>`:`<span class="t-sub">${quand?'Vérifiée à '+hTxt(quand)+(agIso(quand)!==todayISO()?' le '+fmtDate(agIso(quand)):''):'Pas encore vérifiée'} · relève toutes les 2 min</span>`}</div>
+    <div class="flex gap"><button class="btn btn-outline btn-sm" onclick="verifierMail()">↻ Vérifier maintenant</button><button class="btn btn-ghost btn-sm" onclick="openReglageMail()">Réglages</button></div></div></div>`;
+}
+async function verifierMail(){
+  toast('Lecture de la boîte…','⏳');
+  try{const r=await appelServeur('/pf/leads/verifier',{method:'POST',body:'{}',delai:50000,headers:{'Content-Type':'application/json'}});const d=await r.json();
+    toast(d.etat&&d.etat.erreur?d.etat.erreur:`Boîte lue : ${d.etat&&d.etat.nouveaux||0} nouveau(x) message(s).`,d.etat&&d.etat.erreur?'⚠️':'📬');}
+  catch(e){toast(e.message,'⚠️');}
+  importerLeadsMail(true);
+}
+function openReglageMail(){
+  const c=LEADS_MAIL.config||{};
+  openModal('Réception automatique des leads','Le Pi lit un dossier de la boîte mail, sans rien y modifier',`
+    <div class="field"><label>Adresse de la boîte (la vraie boîte, pas l’alias)</label><input id="rm-adr" type="email" value="${esc(c.adresse||'')}" placeholder="prenom.nom@sublime-toit.fr" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div class="field"><label>Mot de passe d’application Google ${c.mdp?'<span class="muted" style="font-weight:400">(déjà enregistré : laissez vide pour le garder)</span>':''}</label>
+      <input id="rm-mdp" type="text" value="" placeholder="xxxx xxxx xxxx xxxx" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore style="-webkit-text-security:disc"></div>
+    <div class="field"><label>Libellé Gmail à lire</label><input id="rm-dos" value="${esc(c.dossier||'Leads')}" autocapitalize="off"></div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px"><input type="checkbox" id="rm-actif" ${!c.adresse||c.actif?'checked':''}> Réception activée</label>
+    <p class="muted" style="font-size:12px;margin-top:10px">Le mot de passe d’application se crée sur myaccount.google.com → Sécurité → Mots de passe des applications (validation en deux étapes requise). Il reste sur le Pi et n’est jamais renvoyé aux appareils. Au premier passage, seuls les messages des 3 derniers jours sont repris.</p>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="enregistrerReglageMail()">Enregistrer et tester</button>`);
+}
+async function enregistrerReglageMail(){
+  const d={adresse:val('rm-adr').trim(),mdp:val('rm-mdp').replace(/\s+/g,''),dossier:val('rm-dos').trim()||'Leads',actif:document.getElementById('rm-actif').checked};
+  if(!d.adresse){toast('Indiquez l’adresse de la boîte.','⚠️');return;}
+  toast('Connexion à la boîte…','⏳');
+  try{const r=await appelServeur('/pf/leads/config',{method:'PUT',body:JSON.stringify(d),delai:50000,headers:{'Content-Type':'application/json'}});const x=await r.json();
+    closeModal();toast(x.etat&&x.etat.erreur?x.etat.erreur:`Connexion réussie : ${x.etat&&x.etat.nouveaux||0} message(s) repris.`,x.etat&&x.etat.erreur?'⚠️':'✓');}
+  catch(e){toast(e.message,'⚠️');}
+  importerLeadsMail(true);
+}
 function telLien(tel){const t=String(tel||'').replace(/[^+\d]/g,'');return t?`<a class="btn btn-outline btn-sm" href="tel:${esc(t)}">📞 Appeler</a>`:'';}
 function htmlEntATraiter(){
   const L=entATraiter();
@@ -6590,7 +6781,7 @@ function htmlJourneePf(){
           ${(ld.devis||[]).length?`<button class="btn btn-outline btn-sm" onclick="ouvrirDevisPdf(${ld.id})">Devis PDF</button>`:''}
         </div></div></div>`;
   }).join('');
-  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?'':htmlLeadsArappeler()+htmlRappels()+htmlRelances()}`,
+  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?'':htmlLeadsArappeler()+htmlTachesJour()+htmlRappels()+htmlRelances()}`,
     `<button class="btn btn-outline btn-sm" onclick="go('agenda')">Agenda</button>`);
 }
 
@@ -6657,6 +6848,15 @@ function agendaPourAbonnement(){
       debut:d.toISOString(),fin:new Date(+d+15*60000).toISOString(),
       titre:`📞 Rappeler ${l.nom}${l.ville?' – '+l.ville:''}`,lieu:adrLead(l),
       notes:[c.texte,tel&&`Tél. : ${l.tel}`,`${stage(l.stage).label}${l.montant?' · '+fmtMoney(l.montant)+' HT':''}`,tel&&`Appeler : tel:${tel}`].filter(Boolean).join('\n'),fait:false});
+  }
+  /* Tâches datées non faites : journée entière, ou 15 min à l'heure indiquée */
+  for(const t of TACHES){
+    if(t.fait||!t.date||t.date<limite)continue;
+    const d=new Date(t.date+'T'+(t.heure||'09:00'));if(isNaN(d))continue;
+    const l=t.leadId?LEADS.find(x=>x.id===t.leadId):null;
+    out.push({uid:`pf-tache-${String(t.id).replace(/[^A-Za-z0-9_-]/g,'')}`.slice(0,80),pour:t.pour,...(t.heure?{}:{journee:t.date}),
+      debut:d.toISOString(),fin:new Date(+d+15*60000).toISOString(),titre:'☐ '+t.titre+(l?' – '+l.nom:''),lieu:l?adrLead(l):'',
+      notes:[t.note,l&&l.tel&&`Tél. : ${l.tel}`].filter(Boolean).join('\n'),fait:false});
   }
   return out;
 }

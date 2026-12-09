@@ -12,12 +12,12 @@ Accès : chaque personne a son code personnel (en-tête X-Code), enregistré hac
 (outil : comptes.py). Le serveur n'écoute que sur la machine elle-même : Tailscale le publie en https
 pour les seuls appareils du réseau privé.
 """
-import hashlib, hmac, json, os, re, tarfile, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
+import email, email.header, email.utils, hashlib, hmac, imaplib, json, os, re, tarfile, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.10.0'
+VERSION = '1.11.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -354,6 +354,202 @@ def fusion_rh(a, b):
                 m[r['id']] = r
         out[col] = sorted(m.values(), key=lambda r: str(r.get('id')))
     return out
+
+
+# ── Leads entrants reçus par e-mail (IMAP) ───────────────
+# Le Pi lit un dossier (libellé Gmail « Leads ») d'une boîte, avec un mot de passe d'application. Il ne modifie rien
+# dans la boîte (lecture seule) et retient le dernier message lu. Chaque e-mail devient un lead « à traiter » que les
+# appareils de la direction récupèrent par /pf/leads puis partagent par la synchro habituelle.
+LEADS_CFG = os.path.join(DATA, 'leads-mail.json')
+LEADS_F = os.path.join(DATA, 'leads-recus.json')
+IMAP_HOTE = os.environ.get('SUBLIME_IMAP', 'imap.gmail.com')
+IMAP_PORT = int(os.environ.get('SUBLIME_IMAP_PORT', '993'))
+_verrou_leads = threading.Lock()
+_reveil_leads = threading.Event()
+CHAMPS_LEAD = [
+    ('prenom', r'pr[ée]nom|first ?name'),
+    ('nomF', r'nom de famille|last ?name|surname'),
+    ('nom', r'nom(?: complet| et pr[ée]nom)?|pr[ée]nom et nom|full ?name|name|client|soci[ée]t[ée]|raison sociale'),
+    ('tel', r't[ée]l[ée]?(?:phone)?|portable|mobile|num[ée]ro(?: de t[ée]l[ée]phone)?|phone(?: ?number)?|gsm'),
+    ('email', r'e-?mail|courriel|adresse (?:e-?mail|mail|[ée]lectronique)|mail'),
+    ('cp', r'code postal|cp|zip|post ?code|code_postal'),
+    ('ville', r'ville|commune|city|localit[ée]'),
+    ('adresse', r'adresse(?: du chantier| postale)?|address|street|rue'),
+    ('source', r'source|origine|provenance'),
+    ('message', r'message|demande|votre (?:demande|message|projet)|projet|commentaires?|description|pr[ée]cisions?|travaux(?: souhait[ée]s)?|besoin'),
+]
+
+
+def lire_json(chemin, defaut):
+    try:
+        with open(chemin, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return defaut
+
+
+def entete(m, nom):
+    v = m.get(nom)
+    if not v:
+        return ''
+    try:
+        return str(email.header.make_header(email.header.decode_header(v))).strip()
+    except Exception:
+        return str(v).strip()
+
+
+def texte_mail(m):
+    """Le texte d'un e-mail : la partie text/plain, sinon le HTML sans balises."""
+    plain, html = None, None
+    for part in (m.walk() if m.is_multipart() else [m]):
+        if part.get_content_maintype() == 'multipart' or part.get('Content-Disposition', '').startswith('attachment'):
+            continue
+        try:
+            t = part.get_payload(decode=True).decode(part.get_content_charset() or 'utf-8', 'replace')
+        except Exception:
+            continue
+        if part.get_content_type() == 'text/plain' and plain is None and t.strip():
+            plain = t
+        elif part.get_content_type() == 'text/html' and html is None:
+            html = t
+    if plain is None and html:
+        h = re.sub(r'(?is)<(script|style).*?</\1>', ' ', html)
+        h = re.sub(r'(?i)<br\s*/?>|</(p|div|tr|li|h\d)>', '\n', h)
+        h = re.sub(r'(?i)</t[dh]>', ' : ', h)
+        h = re.sub(r'<[^>]+>', ' ', h)
+        import html as _h
+        plain = _h.unescape(h)
+    t = (plain or '').replace('\r\n', '\n').replace('\xa0', ' ')
+    t = re.sub(r'[ \t]+', ' ', t)
+    return re.sub(r'\n\s*\n+', '\n\n', t).strip()
+
+
+def champ_de(libelle):
+    lib = re.sub(r'[*\s]+$', '', libelle.strip().lower().replace('_', ' '))
+    for k, motif in CHAMPS_LEAD:
+        if re.fullmatch(motif, lib):
+            return k
+    return None
+
+
+def analyser_mail(m):
+    """E-mail → lead. Comprend les e-mails « Libellé : valeur » (Google Form via le script fourni, formulaires de site,
+    connecteurs Facebook) ; à défaut, l'expéditeur et le texte deviennent le lead."""
+    sujet, txt = entete(m, 'Subject'), texte_mail(m)
+    exp_nom, exp_mail = email.utils.parseaddr(entete(m, 'Reply-To') or entete(m, 'From'))
+    d, autres, cour = {}, [], None
+    for ligne in txt.split('\n'):
+        mm = re.match(r"^\s*[-•*]?\s*([A-Za-zÀ-ÿ'’ ()/_-]{2,45}?)\s*[:：]\s*(.*)$", ligne)
+        k = champ_de(mm.group(1)) if mm else None
+        if mm and (k or len(mm.group(1).split()) <= 5) and not re.match(r'^\s*(https?|le \d|on \w+ \d)', ligne, re.I):
+            val = re.sub(r'\s*:\s*$', '', mm.group(2).strip())
+            if k:
+                cour = k
+                if val:
+                    d[k] = (d[k] + ' ' + val).strip() if k == 'message' and d.get(k) else (d.get(k) or val)
+                else:
+                    d.setdefault(k, '')
+            else:
+                cour = None
+                if val:
+                    autres.append('%s : %s' % (mm.group(1).strip(), val))
+        elif cour == 'message' and ligne.strip():
+            d['message'] = (d.get('message', '') + '\n' + ligne.strip()).strip()
+        elif not ligne.strip():
+            cour = None if cour != 'message' else cour
+    structure = any(d.get(k) for k in ('nom', 'nomF', 'tel', 'email'))
+    if not structure:
+        d['message'] = ((sujet + '\n\n') if sujet else '') + txt[:2500]
+        d.setdefault('email', exp_mail)
+        nomx = re.sub(r'\s*\(.*?\)\s*', ' ', exp_nom or '').strip()
+        d.setdefault('nom', nomx or exp_mail)
+        tel = re.search(r'(?:\+33\s?|0)[1-9](?:[\s.-]?\d{2}){4}', txt)
+        if tel:
+            d['tel'] = tel.group(0)
+    if autres:
+        d['message'] = ((d.get('message') or '') + '\n\n' + '\n'.join(autres)).strip()
+    if not d.get('nom'):
+        d['nom'] = ' '.join(x for x in (d.get('prenom'), d.get('nomF')) if x) or d.get('email') or d.get('tel') or 'Sans nom'
+    src = (d.pop('source', '') + ' ' + sujet).lower()
+    d['source'] = ('instagram' if 'instagram' in src else 'facebook' if re.search(r'facebook|meta|\bfb\b', src)
+                   else 'site' if re.search(r'site|formulaire|form|google', src) else 'mail')
+    mid = entete(m, 'Message-ID') or (sujet + entete(m, 'Date'))
+    try:
+        recu = email.utils.parsedate_to_datetime(entete(m, 'Date')).astimezone(timezone.utc)
+    except Exception:
+        recu = datetime.now(timezone.utc)
+    lead = {k: str(d.get(k) or '')[:3000 if k == 'message' else 200].strip() for k in ('nom', 'prenom', 'nomF', 'tel', 'email', 'adresse', 'cp', 'ville', 'message', 'source')}
+    lead.update({'id': 8 * 10 ** 15 + int(hashlib.sha1(mid.encode('utf-8', 'replace')).hexdigest()[:12], 16) % 10 ** 14,
+                 'recu': recu.isoformat().replace('+00:00', 'Z'), 'sujet': sujet[:200]})
+    return lead
+
+
+def relever_leads():
+    """Lit les nouveaux messages du dossier configuré. Retourne l'état (dernier passage, erreur, nombre)."""
+    cfg = lire_json(LEADS_CFG, {})
+    with _verrou_leads:
+        base = lire_json(LEADS_F, {'leads': [], 'etat': {}})
+        etat = base.setdefault('etat', {})
+        if not (cfg.get('actif') and cfg.get('adresse') and cfg.get('mdp')):
+            return etat
+        etat['dernier'] = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+        try:
+            imap = imaplib.IMAP4_SSL(IMAP_HOTE, IMAP_PORT, timeout=30)
+            try:
+                imap.login(cfg['adresse'], cfg['mdp'])
+                dossier = cfg.get('dossier') or 'Leads'
+                typ, info = imap.select('"%s"' % dossier.replace('"', ''), readonly=True)
+                if typ != 'OK':
+                    raise RuntimeError('Dossier « %s » introuvable dans la boîte' % dossier)
+                typ, uv = imap.response('UIDVALIDITY')
+                uidv = (uv and uv[0] and uv[0].decode()) or ''
+                dernier = base.get('dernier_uid', 0) if base.get('uidvalidity') == uidv else None
+                if dernier is None:            # premier passage : les 3 derniers jours seulement
+                    depuis = (datetime.now() - timedelta(days=3)).strftime('%d-%b-%Y')
+                    typ, r = imap.uid('SEARCH', None, 'SINCE', depuis)
+                    dernier = 0
+                else:
+                    typ, r = imap.uid('SEARCH', None, 'UID', '%d:*' % (dernier + 1))
+                uids = sorted(int(x) for x in (r[0].split() if r and r[0] else []) if int(x) > dernier)[:50]
+                connus, nouveaux = {l['id'] for l in base['leads']}, 0
+                for uid in uids:
+                    typ, msg = imap.uid('FETCH', str(uid), '(BODY.PEEK[])')
+                    brut = next((x[1] for x in (msg or []) if isinstance(x, tuple)), None)
+                    if brut:
+                        lead = analyser_mail(email.message_from_bytes(brut))
+                        if lead['id'] not in connus:
+                            base['leads'].append(lead)
+                            connus.add(lead['id'])
+                            nouveaux += 1
+                    dernier = max(dernier, uid)
+                base['uidvalidity'], base['dernier_uid'] = uidv, dernier
+                etat.update({'erreur': '', 'ok': etat['dernier'], 'nouveaux': nouveaux})
+            finally:
+                try:
+                    imap.logout()
+                except Exception:
+                    pass
+        except imaplib.IMAP4.error as e:
+            m = str(e)
+            etat['erreur'] = ('Identifiants refusés : vérifiez l’adresse et le mot de passe d’application'
+                              if re.search(r'AUTHENTICATIONFAILED|Invalid credentials|LOGIN', m, re.I) else 'Erreur IMAP : ' + m[:200])
+        except Exception as e:
+            etat['erreur'] = str(e)[:200] or e.__class__.__name__
+        limite = (datetime.now(timezone.utc) - timedelta(days=60)).isoformat()
+        base['leads'] = [l for l in base['leads'] if l.get('recu', '') >= limite][-500:]
+        ecrire(LEADS_F, json.dumps(base, ensure_ascii=False).encode('utf-8'))
+        os.chmod(LEADS_F, 0o600)
+        return etat
+
+
+def boucle_leads():
+    while True:
+        try:
+            relever_leads()
+        except Exception:
+            pass
+        _reveil_leads.wait(120)
+        _reveil_leads.clear()
 
 
 # ── Agendas perso (iCloud, Google, Outlook…) ─────────────
@@ -880,6 +1076,15 @@ class Gestion(BaseHTTPRequestHandler):
                 return self.repondre(403, {'erreur': 'Réservé à la direction'})
             with _verrou_rh:
                 return self.repondre(200, lire_rh())
+        if parts == ['pf', 'leads']:
+            if c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Réservé à la direction'})
+            cfg = lire_json(LEADS_CFG, {})
+            base = lire_json(LEADS_F, {'leads': [], 'etat': {}})
+            limite = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+            return self.repondre(200, {'config': {'adresse': cfg.get('adresse', ''), 'dossier': cfg.get('dossier', 'Leads'),
+                                                  'actif': bool(cfg.get('actif')), 'mdp': bool(cfg.get('mdp'))},
+                                       'etat': base.get('etat', {}), 'leads': [l for l in base['leads'] if l.get('recu', '') >= limite]})
         if parts == ['pf', 'agenda', 'lien']:
             return self.repondre(200, {'chemin': '/pf/agenda/%s-%s.ics' % (c['id'], jeton(c['id'])), 'direction': c.get('role') == 'direction'})
         if parts[:3] == ['pf', 'sms', 'md']:
@@ -978,6 +1183,36 @@ class Gestion(BaseHTTPRequestHandler):
                 self.rfile.read(n)
             noter_envoye(parts[3], c['id'])
             return self.repondre(200, {'ok': True})
+        if parts[:2] == ['pf', 'leads'] and len(parts) == 3 and parts[2] in ('config', 'verifier'):
+            if c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Réservé à la direction'})
+            corps = self.lire_corps(20000)
+            if corps is None:
+                return
+            if parts[2] == 'config':
+                try:
+                    d = json.loads(corps or b'{}')
+                    assert isinstance(d, dict)
+                except (ValueError, AssertionError):
+                    return self.repondre(400, {'erreur': 'Réglages illisibles'})
+                ancien = lire_json(LEADS_CFG, {})
+                adr = str(d.get('adresse', '')).strip()[:200]
+                if adr and not re.match(r'^[^@\s]+@[^@\s]+\.[a-z]{2,}$', adr, re.I):
+                    return self.repondre(400, {'erreur': 'Adresse e-mail invalide'})
+                mdp = re.sub(r'\s+', '', str(d.get('mdp') or '')) or (ancien.get('mdp', '') if adr == ancien.get('adresse') else '')
+                nouv = {'adresse': adr, 'mdp': mdp, 'dossier': str(d.get('dossier') or 'Leads').strip()[:100] or 'Leads',
+                        'actif': bool(d.get('actif', True)) and bool(adr)}
+                ecrire(LEADS_CFG, json.dumps(nouv).encode('utf-8'))
+                os.chmod(LEADS_CFG, 0o600)
+                if adr != ancien.get('adresse') or nouv['dossier'] != ancien.get('dossier'):
+                    with _verrou_leads:
+                        base = lire_json(LEADS_F, {'leads': [], 'etat': {}})
+                        base.pop('uidvalidity', None)
+                        base.pop('dernier_uid', None)
+                        base['etat'] = {}
+                        ecrire(LEADS_F, json.dumps(base, ensure_ascii=False).encode('utf-8'))
+            etat = relever_leads()
+            return self.repondre(200, {'ok': not etat.get('erreur'), 'etat': etat})
         if parts == ['pf', 'rh']:
             if c.get('role') != 'direction':
                 return self.repondre(403, {'erreur': 'Réservé à la direction'})
@@ -1117,4 +1352,5 @@ class Gestion(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     print('Sublime Toit – synchro %s sur %s:%d, %d compte(s), données dans %s' % (VERSION, HOTE, PORT, len(comptes()), DATA), flush=True)
     threading.Thread(target=boucle_google, daemon=True).start()
+    threading.Thread(target=boucle_leads, daemon=True).start()
     ThreadingHTTPServer((HOTE, PORT), Gestion).serve_forever()
