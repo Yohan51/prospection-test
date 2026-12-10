@@ -227,6 +227,12 @@ a{color:inherit;text-decoration:none;}
 .tc-c{width:22px;height:22px;border:2px solid var(--bordure,#C9D2DB);border-radius:6px;flex:0 0 22px;display:flex;align-items:center;justify-content:center;cursor:pointer;background:#fff;color:#fff;font-size:14px;margin-top:1px}
 .tc-c.on{background:var(--vert);border-color:var(--vert)}.tc-l.fait .tc-t{text-decoration:line-through;opacity:.55}
 .tc-t{font-weight:600;font-size:14px;cursor:pointer}.tc-s{font-size:12px;color:var(--gris,#6B7682);margin-top:2px}
+.ent-tete{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+.ent-nom{font:700 17px/1.25 'Plus Jakarta Sans',sans-serif;color:var(--marine);cursor:pointer}
+.ent-tel{font:700 16px/1 'Plus Jakarta Sans',sans-serif;color:#fff;background:var(--vert);border-radius:999px;padding:10px 16px;text-decoration:none;white-space:nowrap}
+.ent-replie{max-height:4.6em;overflow:hidden;cursor:pointer;-webkit-mask-image:linear-gradient(#000 60%,transparent)}
+.ent-actions{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--trait)}
+.ent-motifs{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px}
 .ent-msg{margin-top:8px;font-size:13.5px;white-space:pre-wrap;background:#F6F8FA;border-radius:var(--r-s);padding:8px 10px;max-height:9.5em;overflow:auto}
 .ag-li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;border-bottom:1px solid #EEF1F4}
 @media (max-width:700px){.ag-barre>.ag-nav:last-child{width:100%}.ag-barre .seg{width:100%}.ag-barre .seg button{white-space:nowrap;padding:7px 4px}.ag-gl{font-size:0}.ag-gl::after{content:'📞';font-size:12px}.ag-titre{width:100%;margin:4px 0 0}.ag-tete,.ag-rappels,.ag-corps{grid-template-columns:34px repeat(var(--n),minmax(0,1fr))}.ag-hl span{right:3px;font-size:9.5px}.ag-n{font-size:11px}.ag-jn{font-size:16px;width:28px;height:28px;line-height:28px}}
@@ -6562,22 +6568,145 @@ function telLien(tel){const t=String(tel||'').replace(/[^+\d]/g,'');return t?`<a
 function htmlEntATraiter(){
   const L=entATraiter();
   if(!L.length)return `<div class="empty"><div class="em-ic">${icon('entrants',40)}</div><b>Aucun lead à traiter</b><p>Les demandes du site, de Facebook/Instagram et les appels saisis apparaîtront ici.</p></div>`;
-  return L.map(e=>{
-    const d=etatDelai(e.recu),dbl=connuAilleurs(e),recu=new Date(e.recu);
-    return `<div class="card ent-carte" style="margin-bottom:12px;border-left:4px solid ${d.cls==='chip-rouge'?'var(--rouge)':d.cls==='chip-ambre'?'var(--ambre)':'var(--vert,#4CA234)'}"><div class="card-bd">
+  /* Ordre : d'abord ceux à appeler maintenant, puis les rappels programmés (par heure de rappel) */
+  const quand=e=>e.rappel?new Date(e.rappel.date+'T'+(e.rappel.heure||'09:00')):null;
+  const maintenant=Date.now();
+  const tri=L.slice().sort((a,b)=>{const qa=quand(a),qb=quand(b);const ra=qa&&+qa>maintenant,rb=qb&&+qb>maintenant;
+    if(ra!==rb)return ra?1:-1;if(ra&&rb)return qa-qb;return String(a.recu).localeCompare(String(b.recu));});
+  return tri.map(e=>{
+    const recu=new Date(e.recu),dbl=connuAilleurs(e),tel=String(e.tel||'').replace(/[^+\d]/g,'');
+    const T=e.tentatives||[],q=quand(e),rappelFutur=q&&+q>maintenant;
+    const d=etatDelai(e.recu,e.premierAppel);
+    const bord=rappelFutur?'var(--bleu)':!e.premierAppel&&d.cls==='chip-rouge'?'var(--rouge)':!e.premierAppel&&d.cls==='chip-ambre'?'var(--ambre)':'var(--vert,#4CA234)';
+    const etat=rappelFutur?`<span class="chip chip-bleu">🔔 À rappeler ${esc(q.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'}))} à ${hTxt(q)}</span>`
+      :q?`<span class="chip chip-rouge">🔔 Rappel prévu ${hTxt(q)}${agIso(q)!==todayISO()?' le '+fmtDate(agIso(q)):''} : à faire</span>`
+      :e.premierAppel?'':`<span class="chip ${d.cls}">⏱ ${esc(d.txt)}</span>`;
+    const msg=String(e.message||'').trim();
+    return `<div class="card ent-carte" style="margin-bottom:12px;border-left:4px solid ${bord}"><div class="card-bd">
       <div class="flex" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
-        <div class="flex gap" style="align-items:center;flex-wrap:wrap"><span class="chip chip-bleu">${esc(srcLabel(e.source))}</span><span class="t-sub">Reçu ${recu.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})} à ${hTxt(recu)}</span></div>
-        <span class="chip ${d.cls}">⏱ ${esc(d.txt)}</span></div>
-      <div class="t-main" style="font-size:15.5px;margin-top:8px">${esc(e.nom||'Sans nom')}</div>
-      <div class="t-sub">${esc([e.tel,e.email,[e.adresse,e.cp,e.ville].filter(Boolean).join(' ')].filter(Boolean).join(' · '))}</div>
-      ${dbl?`<div style="margin-top:6px"><span class="chip chip-ambre">⚠️ Déjà connu : ${dbl.type==='lead'?`prospect « ${esc(dbl.l.nom)} » (${esc(leadComNames(dbl.l))})`:`autre lead entrant « ${esc(dbl.x.nom)} »`}</span></div>`:''}
-      ${e.message?`<div class="ent-msg">${esc(e.message)}</div>`:''}
-      <div class="flex gap" style="flex-wrap:wrap;margin-top:10px">${telLien(e.tel)}
-        <button class="btn btn-primary btn-sm" onclick="openAttribuer(${e.id})">Attribuer à…</button>
-        ${vendeurs().some(v=>v.id===session.id)?`<button class="btn btn-outline btn-sm" onclick="attribuerEntrant(${e.id},'${session.id}')">Transformer en prospect (moi)</button>`:''}
-        <button class="btn btn-ghost btn-sm" onclick="openEcarter(${e.id})">Écarter</button>
-        <button class="btn btn-ghost btn-sm" onclick="openEntrantForm(${e.id})">Modifier</button></div>
+        <div class="flex gap" style="align-items:center;flex-wrap:wrap"><span class="chip chip-gris">${esc(srcLabel(e.source))}</span><span class="t-sub">${recu.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})} à ${hTxt(recu)}</span></div>
+        ${etat}</div>
+      <div class="ent-tete">
+        <div style="min-width:0"><div class="ent-nom" onclick="openEntrantForm(${e.id})" title="Modifier les coordonnées">${esc(e.nom||'Sans nom')}</div>
+          <div class="t-sub">${esc([e.ville||e.cp,e.email].filter(Boolean).join(' · '))}</div></div>
+        ${tel?`<a class="ent-tel" href="tel:${esc(tel)}" onclick="entAppelLance(${e.id})">📞 ${esc(e.tel)}</a>`:`<span class="chip chip-ambre">Pas de téléphone</span>`}
+      </div>
+      ${dbl?`<div style="margin-top:6px"><span class="chip chip-ambre">⚠️ Déjà connu : ${dbl.type==='lead'?`prospect « ${esc(dbl.l.nom)} » (${esc(leadComNames(dbl.l))})`:`autre demande « ${esc(dbl.x.nom)} »`}</span></div>`:''}
+      ${msg?`<div class="ent-msg ent-replie" onclick="this.classList.toggle('ent-replie')" title="Toucher pour tout afficher">${esc(msg)}</div>`:''}
+      ${T.length?`<div class="t-sub" style="margin-top:6px">📵 ${T.length} appel${T.length>1?'s':''} sans réponse · dernier ${new Date(T[T.length-1].le).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'})} à ${hTxt(new Date(T[T.length-1].le))}${T.length>1?'':''}</div>`:''}
+      <div class="ent-actions">
+        <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="entNeRepondPas(${e.id})">📵 Ne répond pas</button><button class="btn btn-outline btn-sm" onclick="openEntRappel(${e.id})">🔔 À rappeler…</button></div>
+        <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="openEntSansSuite(${e.id})">Sans suite…</button><button class="btn btn-primary btn-sm" onclick="openEntR1(${e.id})">📅 R1 positionné</button></div>
+      </div>
     </div></div>`;}).join('');
+}
+/* ── Traitement d'un lead entrant après l'appel ── */
+function entAppelLance(id){const e=ENTRANTS.find(x=>x.id===id);if(e)e.dernierAppelLance=new Date().toISOString();}
+function entPremierContact(e){if(!e.premierAppel){e.premierAppel=new Date().toISOString();e.premierAppelPar=session.id;}}
+function entMaj(e,msg,ic){saveStore();majPastilles();toast(msg,ic||'✓');go('entrants');if(synchroActive())synchroniser();}
+function entNeRepondPas(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  (e.tentatives=e.tentatives||[]).push({le:new Date().toISOString(),par:session.id});entPremierContact(e);
+  logAct('Lead entrant : ne répond pas',e.nom);
+  entMaj(e,`Appel sans réponse noté (${e.tentatives.length}).`,'📵');
+}
+function openEntRappel(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  const n=new Date(),dans2h=new Date(+n+2*36e5),dem=new Date(+n+864e5);
+  const hh=d=>`${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()<30?30:0).padStart(2,'0')}`;
+  const choix=[['Dans 2 h',agIso(dans2h),dans2h.getHours()>=19?'09:00':hh(dans2h)],['Demain matin',agIso(dem),'09:00'],['Demain après-midi',agIso(dem),'14:00']];
+  openModal('À rappeler',e.nom,`
+    <div class="flex gap" style="flex-wrap:wrap;margin-bottom:12px">${choix.map(([t,d,h])=>`<button class="btn btn-outline btn-sm" onclick="document.getElementById('er-date').value='${d}';document.getElementById('er-heure').value='${h}'">${t}</button>`).join('')}</div>
+    <div class="form-row"><div class="field"><label>Le</label><input type="date" id="er-date" value="${e.rappel?e.rappel.date:agIso(dem)}" min="${todayISO()}"></div>
+      <div class="field"><label>À</label><input type="time" id="er-heure" value="${e.rappel?e.rappel.heure:'09:00'}" step="300"></div></div>
+    <div class="field"><label>Note <span class="muted" style="font-weight:400">(facultatif)</span></label><input id="er-note" placeholder="Ex. : rappeler après 17 h, voir avec son mari…" value="${esc(e.rappel&&e.rappel.note||'')}"></div>
+    <p class="muted" style="font-size:12px">Une tâche « Rappeler ${esc(e.nom)} » est ajoutée à votre agenda.</p>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="entRappel(${id})">Programmer le rappel</button>`);
+}
+function entRappel(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  const date=val('er-date'),heure=val('er-heure');if(!date){toast('Choisissez la date.','⚠️');return;}
+  const note=val('er-note').trim();
+  /* une seule tâche de rappel par lead : on met à jour l'ancienne */
+  let t=e.rappel&&e.rappel.tacheId&&TACHES.find(x=>x.id===e.rappel.tacheId);
+  const d={titre:`📞 Rappeler ${e.nom}`,date,heure,note:[note,e.tel&&'Tél. : '+e.tel,e.message&&e.message.slice(0,200)].filter(Boolean).join('\n'),fait:false,faitLe:''};
+  if(t)Object.assign(t,d);else t=nouvelleTache(Object.assign({pour:session.id},d));
+  e.rappel={date,heure,note,tacheId:t.id,par:session.id};entPremierContact(e);
+  logAct('Lead entrant à rappeler le '+fmtDate(date),e.nom);closeModal();
+  entMaj(e,`Rappel programmé ${fmtDate(date)} à ${heure.replace(':','h')}.`,'🔔');
+}
+function finirTacheRappel(e){const t=e.rappel&&e.rappel.tacheId&&TACHES.find(x=>x.id===e.rappel.tacheId);if(t&&!t.fait){t.fait=true;t.faitLe=new Date().toISOString();}}
+const MOTIFS_SANS_SUITE=[['Pas intéressé','🙅'],['Hors secteur','🗺️'],['Doublon','👥'],['Spam / faux numéro','🚫'],['Autre','…']];
+function openEntSansSuite(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  openModal('Sans suite',e.nom,`
+    <div class="ent-motifs">${MOTIFS_SANS_SUITE.map(([m,ic])=>`<button class="btn btn-outline" onclick="entSansSuite(${id},'${m.replace(/'/g,"\\'")}')">${ic} ${m}</button>`).join('')}</div>
+    <div class="field" style="margin-top:12px"><label>Précision <span class="muted" style="font-weight:400">(facultatif)</span></label><input id="ss-prec" placeholder="Ex. : habite à Reims, déjà client de M. X…"></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>`);
+}
+function entSansSuite(id,motif){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  const prec=(document.getElementById('ss-prec')||{}).value||'';
+  Object.assign(e,{statut:'ecarte',motif:[motif,prec.trim()].filter(Boolean).join(' – '),ecarteLe:new Date().toISOString(),ecartePar:session.id});
+  entPremierContact(e);finirTacheRappel(e);
+  logAct('Lead entrant sans suite ('+motif+')',e.nom);closeModal();
+  entMaj(e,'Classé sans suite : '+motif.toLowerCase()+'.','🗂️');
+}
+/* R1 positionné : fiche prospect + RDV R1 chez le commercial choisi */
+function openEntR1(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  const dem=agIso(new Date(Date.now()+864e5)),coms=vendeurs();
+  /* prénom / nom : ceux du formulaire, sinon « Prénom Nom » découpé */
+  const mots=String(e.nom||'').trim().split(/\s+/),pr=e.prenom||(e.nomF?'':mots.length>1?mots[0]:''),nf=e.nomF||(mots.length>1?mots.slice(1).join(' '):mots[0]||'');
+  openModal('R1 positionné',e.nom,`
+    <div class="form-row">
+      <div class="field"><label>Commercial</label><select id="e1-com" onchange="entR1Dispo()">${coms.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="field"><label>Prestation</label><select id="e1-prest">${PRESTATIONS.map(x=>`<option value="${x.key}">${esc(x.label)}</option>`).join('')}</select></div>
+    </div>
+    <div class="form-row">
+      <div class="field"><label>Date</label><input type="date" id="e1-date" value="${dem}" min="${todayISO()}" onchange="entR1Dispo()"></div>
+      <div class="field"><label>Heure</label><input type="time" id="e1-heure" value="10:00" step="300"></div>
+      <div class="field"><label>Durée</label><select id="e1-duree">${DUREES_RDV.map(m=>`<option value="${m}" ${m===60?'selected':''}>${dureeTxt_(m)}</option>`).join('')}</select></div>
+    </div>
+    <div id="e1-dispo" class="t-sub" style="margin:-4px 0 10px"></div>
+    <div class="form-row">
+      <div class="field" style="max-width:110px"><label>Civilité</label><select id="e1-civ"><option value="">—</option>${CIVILITES.map(c=>`<option ${e.civ===c[0]?'selected':''}>${c[0]}</option>`).join('')}</select></div>
+      <div class="field"><label>Prénom</label><input id="e1-prenom" value="${esc(pr)}" autocapitalize="words"></div>
+      <div class="field"><label>Nom</label><input id="e1-nom" value="${esc(nf)}" autocapitalize="words"></div>
+    </div>
+    <div class="field"><label>Téléphone</label><input id="e1-tel" type="tel" value="${esc(e.tel||'')}"></div>
+    <div class="field"><label>Adresse du chantier</label><input id="e1-adresse" value="${esc(e.adresse||'')}" placeholder="Commencez à taper l’adresse…"></div>
+    <div class="form-row"><div class="field"><label>Code postal</label><input id="e1-cp" value="${esc(e.cp||'')}"></div><div class="field"><label>Ville</label><input id="e1-ville" value="${esc(e.ville||'')}"></div></div>
+    <div class="field"><label>Note pour le commercial <span class="muted" style="font-weight:400">(facultatif)</span></label><textarea id="e1-note" rows="2" placeholder="Ce qu’a dit le client au téléphone…"></textarea></div>`,
+    `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="entR1Enregistrer(${id})">Créer le prospect et le R1</button>`);
+  brancherAdresse('e1');entR1Dispo();
+}
+function entR1Dispo(){
+  const z=document.getElementById('e1-dispo');if(!z)return;
+  const com=val('e1-com'),date=val('e1-date'),m=teamMember(com);
+  const L=RDVS.filter(r=>!r.annule&&r.commercialId===com&&r.date===date).sort((a,b)=>String(a.heure).localeCompare(String(b.heure)));
+  z.innerHTML=L.length?`Agenda de ${esc(m?m.name.split(' ')[0]:'')} ce jour-là : ${L.map(r=>{const l=LEADS.find(x=>x.id===r.leadId);return `<b>${esc(r.heure||'')}</b> ${r.type==='Autre'?esc(r.titre||'RDV'):r.type}${l&&l.ville?' ('+esc(l.ville)+')':''}`;}).join(' · ')}`:`${esc(m?m.name.split(' ')[0]:'')} n’a aucun RDV ce jour-là.`;
+}
+function entR1Enregistrer(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  const com=val('e1-com'),date=val('e1-date'),heure=val('e1-heure'),duree=+val('e1-duree')||60;
+  if(!com||!date||!heure){toast('Choisissez le commercial, la date et l’heure.','⚠️');return;}
+  if(!val('e1-nom').trim()){toast('Indiquez le nom du client.','⚠️');return;}
+  Object.assign(e,{civ:val('e1-civ'),prenom:val('e1-prenom').trim().split(/\s+/).filter(Boolean).map(x=>x.split('-').map(majInit).join('-')).join(' '),nomF:nomPropre(val('e1-nom')),tel:val('e1-tel').trim(),adresse:val('e1-adresse').trim(),cp:val('e1-cp').trim(),ville:val('e1-ville').trim()});
+  e.nom=nomAffiche(e.civ,e.prenom,e.nomF)||e.nom;
+  const pos=coordsAdresse('e1');if(pos)Object.assign(e,pos);
+  entPremierContact(e);finirTacheRappel(e);
+  attribuerEntrant(id,com,true);
+  const l=LEADS.find(x=>x.id===e.leadId);if(!l)return;
+  l.prestation=val('e1-prest');l.premierAppel=e.premierAppel;
+  const note=val('e1-note').trim();
+  if(note)(l.commentaires=l.commentaires||[]).push({id:'c'+Date.now().toString(36),le:new Date().toISOString(),par:session.id,texte:'Appel (lead entrant) : '+note});
+  const rdv={id:SEQ.rdv++,leadId:l.id,type:'R1',date,heure,duree,commercialId:com,compteRendu:note,fait:false};
+  RDVS.push(rdv);l.stage='r1_plan';
+  const m=teamMember(com);logAct(`R1 positionné le ${fmtDate(date)} à ${heure} pour ${m?m.name:com}`,l.nom);
+  saveStore();closeModal();majPastilles();toast(`R1 du ${fmtDate(date)} à ${heure.replace(':','h')} attribué à ${m?m.name.split(' ')[0]:'—'}.`,'📅');
+  go('entrants');if(synchroActive())synchroniser();
+  if(telSmsPf(l.tel)&&debutRdv(rdv)>new Date())openRdvPlanifie(rdv.id);
 }
 function htmlEntAttribues(){
   const L=ENTRANTS.filter(e=>e.statut==='attribue').sort((a,b)=>String(b.attribueLe).localeCompare(String(a.attribueLe))).slice(0,100);
@@ -6659,7 +6788,7 @@ function openAttribuer(id){
     <p class="muted" style="font-size:12.5px">La fiche prospect est créée chez ce commercial, avec le message du client. Il est alerté et doit l’appeler ${(()=>{const d=etatDelai(e.recu);return d.m<0?'au plus vite (délai dépassé)':'avant '+hTxt(echeanceEntrant(e.recu));})()}.</p>`,
     `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="attribuerEntrant(${id},val('at-com'))">Attribuer</button>`);
 }
-function attribuerEntrant(id,com){
+function attribuerEntrant(id,com,silencieux){
   const e=ENTRANTS.find(x=>x.id===id);if(!e||!com)return;
   const ech=echeanceEntrant(e.recu);
   const l={id:SEQ.lead++,stage:'nouveau',createdAt:todayISO(),civ:e.civ||'',prenom:e.prenom||'',nomF:e.nomF||'',nom:e.nom,typeClient:'',entreprise:null,
@@ -6669,6 +6798,7 @@ function attribuerEntrant(id,com){
   LEADS.push(l);
   Object.assign(e,{statut:'attribue',attribueA:com,attribueLe:new Date().toISOString(),leadId:l.id});
   const m=teamMember(com);logAct(`Lead entrant attribué à ${m?m.name:com}`,l.nom);
+  if(silencieux)return;
   saveStore();closeModal();toast(`Attribué à ${m?m.name.split(' ')[0]:'—'} : la fiche prospect est créée.`,'✓');
   if(synchroActive())synchroniser();
   go('entrants');

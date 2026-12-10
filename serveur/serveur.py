@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.12.0'
+VERSION = '1.13.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -436,6 +436,10 @@ def analyser_mail(m):
     """E-mail → lead. Comprend les e-mails « Libellé : valeur » (Google Form via le script fourni, formulaires de site,
     connecteurs Facebook) ; à défaut, l'expéditeur et le texte deviennent le lead."""
     sujet, txt = entete(m, 'Subject'), texte_mail(m)
+    brut_bas = (txt + ' ' + entete(m, 'From')).lower()
+    # pied de page des envois automatiques (désinscription, « vous recevez cet e-mail… ») et réponses citées : retirés
+    txt = re.split(r'(?im)^\s*(?:-{2,}\s*$|_{5,}|you received this email|vous (?:recevez|avez re[çc]u) cet e-?mail|unsubscribe\b|se d[ée]sinscrire|'
+                   r'envoy[ée] depuis mon|sent from my|le .{5,60} a [ée]crit ?:|on .{5,80} wrote:)', txt)[0].strip()
     exp_nom, exp_mail = email.utils.parseaddr(entete(m, 'Reply-To') or entete(m, 'From'))
     d, autres, cour = {}, [], None
     for ligne in txt.split('\n'):
@@ -451,7 +455,8 @@ def analyser_mail(m):
                     d.setdefault(k, '')
             else:
                 cour = None
-                if val:
+                if val and not re.fullmatch(r'date|heure|token|unsubscribe|lien|url|id|form ?id|page|submitted|envoy[ée] le',
+                                            mm.group(1).strip().lower().replace('_', ' ')):
                     autres.append('%s : %s' % (mm.group(1).strip(), val))
         elif cour == 'message' and ligne.strip():
             d['message'] = (d.get('message', '') + '\n' + ligne.strip()).strip()
@@ -470,7 +475,7 @@ def analyser_mail(m):
         d['message'] = ((d.get('message') or '') + '\n\n' + '\n'.join(autres)).strip()
     if not d.get('nom'):
         d['nom'] = ' '.join(x for x in (d.get('prenom'), d.get('nomF')) if x) or d.get('email') or d.get('tel') or 'Sans nom'
-    src = (d.pop('source', '') + ' ' + sujet).lower()
+    src = (d.pop('source', '') + ' ' + sujet + (' site' if re.search(r'lovable|wix|wordpress|webflow|formspree|action on sublime', brut_bas) else '')).lower()
     d['source'] = ('instagram' if 'instagram' in src else 'facebook' if re.search(r'facebook|meta|\bfb\b', src)
                    else 'site' if re.search(r'site|formulaire|form|google', src) else 'mail')
     mid = entete(m, 'Message-ID') or (sujet + entete(m, 'Date'))
