@@ -6515,7 +6515,7 @@ async function importerLeadsMail(rafraichir){
     for(const x of d.leads||[]){
       if(connus.has(x.id)||supp.has(String(x.id)))continue;
       ENTRANTS.push({id:x.id,recu:x.recu,source:SOURCES_ENTRANTS.includes(x.source)?x.source:'mail',civ:'',prenom:x.prenom||'',nomF:x.nomF||'',nom:x.nom||x.tel||'Sans nom',
-        tel:x.tel||'',email:x.email||'',adresse:x.adresse||'',cp:x.cp||'',ville:x.ville||'',message:x.message||'',statut:'a_traiter',par:'mail',sujet:x.sujet||''});
+        tel:x.tel||'',email:x.email||'',adresse:x.adresse||'',cp:x.cp||'',ville:x.ville||'',message:nettoyerMsgLead(x.message),statut:'a_traiter',par:'mail',sujet:x.sujet||''});
       n++;
     }
     if(n){saveStore();majPastilles();alerterNouveaux();if(synchroActive())synchroniser();}
@@ -6581,7 +6581,7 @@ function htmlEntATraiter(){
     const etat=rappelFutur?`<span class="chip chip-bleu">🔔 À rappeler ${esc(q.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'}))} à ${hTxt(q)}</span>`
       :q?`<span class="chip chip-rouge">🔔 Rappel prévu ${hTxt(q)}${agIso(q)!==todayISO()?' le '+fmtDate(agIso(q)):''} : à faire</span>`
       :e.premierAppel?'':`<span class="chip ${d.cls}">⏱ ${esc(d.txt)}</span>`;
-    const msg=String(e.message||'').trim();
+    const msg=nettoyerMsgLead(e.message);
     return `<div class="card ent-carte" style="margin-bottom:12px;border-left:4px solid ${bord}"><div class="card-bd">
       <div class="flex" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
         <div class="flex gap" style="align-items:center;flex-wrap:wrap"><span class="chip chip-gris">${esc(srcLabel(e.source))}</span><span class="t-sub">${recu.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})} à ${hTxt(recu)}</span></div>
@@ -6599,6 +6599,11 @@ function htmlEntATraiter(){
         <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="openEntSansSuite(${e.id})">Sans suite…</button><button class="btn btn-primary btn-sm" onclick="openEntR1(${e.id})">📅 R1 positionné</button></div>
       </div>
     </div></div>`;}).join('');
+}
+/* Bas de page des e-mails automatiques (désinscription, « You received this email… », date technique) : jamais affiché */
+function nettoyerMsgLead(m){
+  return String(m||'').split(/^\s*(?:-{2,}\s*$|_{5,}|you received this email|vous (?:recevez|avez re[çc]u) cet e-?mail|unsubscribe\b|se d[ée]sinscrire)/im)[0]
+    .split('\n').filter(l=>!/^\s*(date|unsubscribe|token)\s*:/i.test(l)).join('\n').trim();
 }
 /* ── Traitement d'un lead entrant après l'appel ── */
 function entAppelLance(id){const e=ENTRANTS.find(x=>x.id===id);if(e)e.dernierAppelLance=new Date().toISOString();}
