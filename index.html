@@ -227,6 +227,10 @@ a{color:inherit;text-decoration:none;}
 .tc-c{width:22px;height:22px;border:2px solid var(--bordure,#C9D2DB);border-radius:6px;flex:0 0 22px;display:flex;align-items:center;justify-content:center;cursor:pointer;background:#fff;color:#fff;font-size:14px;margin-top:1px}
 .tc-c.on{background:var(--vert);border-color:var(--vert)}.tc-l.fait .tc-t{text-decoration:line-through;opacity:.55}
 .tc-t{font-weight:600;font-size:14px;cursor:pointer}.tc-s{font-size:12px;color:var(--gris,#6B7682);margin-top:2px}
+.ent-kanban .chip{white-space:normal;max-width:100%;line-height:1.3}
+.ent-kanban .kb-next{text-align:center}
+.ent-kb-tel{display:flex;align-items:center;justify-content:center;width:38px;flex:0 0 38px;border:1px solid var(--trait-fort,#C9D2DB);border-radius:var(--r-s);text-decoration:none;font-size:15px;background:#fff}
+@media (min-width:561px){.kanban.ent-kanban{grid-template-columns:repeat(5,minmax(0,1fr))}}
 .ent-tete{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
 .ent-nom{font:700 17px/1.25 'Plus Jakarta Sans',sans-serif;color:var(--marine);cursor:pointer}
 .ent-tel{font:700 16px/1 'Plus Jakarta Sans',sans-serif;color:#fff;background:var(--vert);border-radius:999px;padding:10px 16px;text-decoration:none;white-space:nowrap}
@@ -6490,14 +6494,14 @@ let _entOnglet='traiter';
 VIEWS.entrants=function(){
   if(session.role!=='direction')return `<div class="empty"><b>Réservé à la direction</b></div>`;
   const n={traiter:entATraiter().length,attribues:ENTRANTS.filter(e=>e.statut==='attribue').length,ecartes:ENTRANTS.filter(e=>e.statut==='ecarte').length};
-  const onglets=[['traiter',`À traiter (${n.traiter})`],['attribues',`Attribués (${n.attribues})`],['ecartes',`Écartés (${n.ecartes})`],['stats','Statistiques']];
+  const onglets=[['traiter',`Suivi des leads (${n.traiter})`],['attribues',`Attribués (${n.attribues})`],['ecartes',`Écartés (${n.ecartes})`],['stats','Statistiques']];
   const notif='Notification' in window&&Notification.permission==='default';
   return `<div class="ag-barre" style="position:static">
       <div class="seg">${onglets.map(([k,t])=>`<button class="${_entOnglet===k?'on':''}" onclick="_entOnglet='${k}';go('entrants')">${t}</button>`).join('')}</div>
       <div class="ag-nav">${notif?`<button class="btn btn-outline btn-sm" onclick="demanderNotifs()">🔔 Activer les alertes</button>`:''}<button class="btn btn-primary btn-sm" onclick="openEntrantForm()">+ Saisir un lead</button></div>
     </div>
     ${_entOnglet==='traiter'?htmlBlocMail():''}
-    <div id="ent-corps">${_entOnglet==='stats'?htmlStatsEntrants():_entOnglet==='attribues'?htmlEntAttribues():_entOnglet==='ecartes'?htmlEntEcartes():htmlEntATraiter()}</div>`;
+    <div id="ent-corps">${_entOnglet==='stats'?htmlStatsEntrants():_entOnglet==='attribues'?htmlEntAttribues():_entOnglet==='ecartes'?htmlEntEcartes():htmlEntKanban()}</div>`;
 };
 VIEW_AFTER.entrants=function(){importerLeadsMail(true);clearInterval(window._entTimer);window._entTimer=setInterval(()=>{if(currentView()==='entrants'&&_entOnglet==='traiter'&&!document.getElementById('modal-bd').classList.contains('open'))go('entrants');else if(currentView()!=='entrants')clearInterval(window._entTimer);},60000);};
 /* ── Réception automatique : le Pi lit la boîte des leads (libellé « Leads ») ; on récupère ses leads ici ── */
@@ -6605,6 +6609,89 @@ function nettoyerMsgLead(m){
   return String(m||'').split(/^\s*(?:-{2,}\s*$|_{5,}|you received this email|vous (?:recevez|avez re[çc]u) cet e-?mail|unsubscribe\b|se d[ée]sinscrire)/im)[0]
     .split('\n').filter(l=>!/^\s*(date|unsubscribe|token)\s*:/i.test(l)).join('\n').trim();
 }
+/* ── Tableau des leads entrants (colonnes glissables, comme le pipeline) ── */
+const ENT_COLS=[
+  {k:'appeler',label:'À appeler',col:'#2C6DB5'},
+  {k:'nrp',label:'Ne répond pas',col:'#D98A1F'},
+  {k:'rappel',label:'À rappeler',col:'#6B4FA8'},
+  {k:'r1',label:'R1 positionné',col:'#4CA234'},
+  {k:'ss',label:'Sans suite',col:'#7A8591'},
+];
+const ENT_RECENT=14;   /* jours d'historique dans les colonnes « R1 positionné » et « Sans suite » */
+function colEntrant(e){
+  if(e.statut==='attribue')return 'r1';
+  if(e.statut==='ecarte')return 'ss';
+  if(e.rappel)return 'rappel';
+  if((e.tentatives||[]).length)return 'nrp';
+  return 'appeler';
+}
+function htmlEntKanban(){
+  const depuis=new Date(Date.now()-ENT_RECENT*864e5).toISOString(),maint=Date.now();
+  const visibles=ENTRANTS.filter(e=>e.statut==='a_traiter'||(e.statut==='attribue'&&String(e.attribueLe)>=depuis)||(e.statut==='ecarte'&&String(e.ecarteLe)>=depuis));
+  const qRap=e=>e.rappel?+new Date(e.rappel.date+'T'+(e.rappel.heure||'09:00')):0;
+  const tri={appeler:(a,b)=>String(a.recu).localeCompare(String(b.recu)),nrp:(a,b)=>String(a.recu).localeCompare(String(b.recu)),
+    rappel:(a,b)=>qRap(a)-qRap(b),r1:(a,b)=>String(b.attribueLe).localeCompare(String(a.attribueLe)),ss:(a,b)=>String(b.ecarteLe).localeCompare(String(a.ecarteLe))};
+  return `<p class="muted" style="font-size:12.5px;margin:0 0 10px">Glissez une carte d’une colonne à l’autre, ou touchez-la pour l’ouvrir. Les colonnes « R1 positionné » et « Sans suite » montrent les ${ENT_RECENT} derniers jours.</p>
+  <div class="kanban ent-kanban">${ENT_COLS.map(c=>{
+    const L=visibles.filter(e=>colEntrant(e)===c.k).sort(tri[c.k]);
+    return `<div class="kb-col${L.length?'':' vide'}" data-col="${c.k}" ondragover="kbDragOver(event,this)" ondragleave="this.classList.remove('dragover')" ondrop="entDrop(event,this)">
+      <div class="kb-col-hd"><span class="tag" style="background:${c.col}"></span><b>${c.label}</b><span class="ct">${L.length}</span></div>
+      <div class="kb-col-bd">${L.map(e=>entCarteKb(e,c.k,maint)).join('')||'<div class="muted" style="text-align:center;padding:14px 0">—</div>'}</div>
+    </div>`;}).join('')}</div>`;
+}
+function entCarteKb(e,col,maint){
+  const tel=String(e.tel||'').replace(/[^+\d]/g,''),T=e.tentatives||[];
+  let info='';
+  if(col==='appeler'){const d=etatDelai(e.recu);info=`<span class="chip ${d.cls}" style="font-size:10.5px">⏱ ${esc(d.txt)}</span>`;}
+  else if(col==='nrp')info=`<span class="chip chip-ambre" style="font-size:10.5px">📵 ${T.length} essai${T.length>1?'s':''} · ${hTxt(new Date(T[T.length-1].le))}</span>`;
+  else if(col==='rappel'){const q=new Date(e.rappel.date+'T'+(e.rappel.heure||'09:00'));info=`<span class="chip ${+q<=maint?'chip-rouge':'chip-bleu'}" style="font-size:10.5px">🔔 ${+q<=maint?'Maintenant · ':''}${esc(q.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'}))} ${hTxt(q)}</span>`;}
+  else if(col==='r1'){const l=LEADS.find(x=>x.id===e.leadId),r=l&&RDVS.filter(x=>x.leadId===l.id&&x.type==='R1').pop(),m=teamMember(e.attribueA);
+    info=`<span class="chip chip-vert" style="font-size:10.5px">📅 ${r?esc(fmtDate(r.date))+' '+esc(r.heure||''):'R1'}${m?' · '+esc(m.name.split(' ')[0]):''}</span>`;}
+  else info=`<span class="chip chip-gris" style="font-size:10.5px">${esc(e.motif||'Sans suite')}</span>`;
+  const actif=e.statut==='a_traiter';
+  return `<div class="kb-card" draggable="${actif||col==='ss'}" data-id="${e.id}" ondragstart="entDragStart(event,${e.id})" ondragend="this.classList.remove('drag')" onclick="openEntCarte(${e.id})">
+    <div class="kb-card-top"><span class="kb-card-name">${esc(e.nom||'Sans nom')}</span></div>
+    <div class="kb-card-meta"><span class="dot" style="width:7px;height:7px;border-radius:50%;background:${e.source==='facebook'||e.source==='instagram'?'#3B5BDB':e.source==='site'?'#4CA234':'#7A8591'}"></span>${esc(srcLabel(e.source))}${e.ville?' · '+esc(e.ville):''}</div>
+    <div style="margin-top:6px">${info}</div>
+    ${actif?`<div class="flex gap" style="margin-top:8px;flex-wrap:wrap">${tel?`<a class="ent-kb-tel" href="tel:${esc(tel)}" title="Appeler ${esc(e.tel)}" onclick="event.stopPropagation()">📞</a>`:''}<button class="kb-next" style="flex:1;margin:0" onclick="event.stopPropagation();openEntR1(${e.id})">Positionner R1 ▸</button></div>`:''}
+  </div>`;
+}
+let _dragEntId=null;
+function entDragStart(ev,id){_dragEntId=id;ev.target.classList.add('drag');ev.dataTransfer.effectAllowed='move';}
+function entDrop(ev,colEl){
+  ev.preventDefault();colEl.classList.remove('dragover');
+  const e=ENTRANTS.find(x=>x.id===_dragEntId);_dragEntId=null;if(!e)return;
+  const de=colEntrant(e),vers=colEl.dataset.col;if(de===vers)return;
+  if(e.statut==='attribue'){toast('Le R1 est déjà positionné : modifiez-le depuis la fiche prospect.','ℹ️');return;}
+  if(vers==='nrp')return entNeRepondPas(e.id);
+  if(vers==='rappel')return openEntRappel(e.id);
+  if(vers==='r1')return openEntR1(e.id);
+  if(vers==='ss')return openEntSansSuite(e.id);
+  if(vers==='appeler'){
+    if(e.statut==='ecarte'){retablirEntrant(e.id);return;}
+    finirTacheRappel(e);delete e.rappel;e.tentatives=[];entMaj(e,'Remis dans « À appeler ».','↩️');
+  }
+}
+/* Fiche d'un lead entrant (toucher une carte) : tout le détail et les actions */
+function openEntCarte(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  if(e.statut==='attribue'&&e.leadId&&LEADS.find(x=>x.id===e.leadId)){openLeadDetail(e.leadId);return;}
+  const tel=String(e.tel||'').replace(/[^+\d]/g,''),dbl=connuAilleurs(e),T=e.tentatives||[],msg=nettoyerMsgLead(e.message),recu=new Date(e.recu);
+  const actif=e.statut==='a_traiter';
+  openModal(e.nom||'Sans nom',`${srcLabel(e.source)} · reçu ${recu.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})} à ${hTxt(recu)}`,`
+    <div class="ent-tete" style="margin-top:0">
+      <div class="t-sub">${esc([[e.adresse,e.cp,e.ville].filter(Boolean).join(' '),e.email].filter(Boolean).join(' · '))||'—'}</div>
+      ${tel?`<a class="ent-tel" href="tel:${esc(tel)}">📞 ${esc(e.tel)}</a>`:`<span class="chip chip-ambre">Pas de téléphone</span>`}</div>
+    ${dbl?`<div style="margin-top:8px"><span class="chip chip-ambre">⚠️ Déjà connu : ${dbl.type==='lead'?`prospect « ${esc(dbl.l.nom)} » (${esc(leadComNames(dbl.l))})`:`autre demande « ${esc(dbl.x.nom)} »`}</span></div>`:''}
+    ${msg?`<div class="ent-msg" style="max-height:none">${esc(msg)}</div>`:''}
+    ${T.length?`<div class="t-sub" style="margin-top:8px">📵 ${T.map(t=>new Date(t.le).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'})+' '+hTxt(new Date(t.le))).join(' · ')}</div>`:''}
+    ${e.rappel?`<div class="t-sub" style="margin-top:6px">🔔 À rappeler le ${fmtDate(e.rappel.date)} à ${esc((e.rappel.heure||'').replace(':','h'))}${e.rappel.note?' · '+esc(e.rappel.note):''}</div>`:''}
+    ${e.statut==='ecarte'?`<div style="margin-top:8px"><span class="chip chip-gris">Sans suite : ${esc(e.motif||'')}</span></div>`:''}
+    ${actif?`<div class="ent-actions" style="margin-top:14px">
+      <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="entNeRepondPas(${e.id});closeModal()">📵 Ne répond pas</button><button class="btn btn-outline btn-sm" onclick="openEntRappel(${e.id})">🔔 À rappeler…</button></div>
+      <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="openEntSansSuite(${e.id})">Sans suite…</button><button class="btn btn-primary btn-sm" onclick="openEntR1(${e.id})">📅 Positionner R1</button></div></div>`:''}`,
+    `<button class="btn btn-ghost" onclick="openEntrantForm(${e.id})">Modifier</button>${e.statut==='ecarte'?`<button class="btn btn-outline" onclick="closeModal();retablirEntrant(${e.id})">↩ Remettre à appeler</button>`:''}<button class="btn btn-primary" onclick="closeModal()">Fermer</button>`);
+}
 /* ── Traitement d'un lead entrant après l'appel ── */
 function entAppelLance(id){const e=ENTRANTS.find(x=>x.id===id);if(e)e.dernierAppelLance=new Date().toISOString();}
 function entPremierContact(e){if(!e.premierAppel){e.premierAppel=new Date().toISOString();e.premierAppelPar=session.id;}}
@@ -6612,6 +6699,7 @@ function entMaj(e,msg,ic){saveStore();majPastilles();toast(msg,ic||'✓');go('en
 function entNeRepondPas(id){
   const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
   (e.tentatives=e.tentatives||[]).push({le:new Date().toISOString(),par:session.id});entPremierContact(e);
+  if(e.rappel){finirTacheRappel(e);delete e.rappel;}   /* rappel tenté sans réponse : retour en « Ne répond pas » */
   logAct('Lead entrant : ne répond pas',e.nom);
   entMaj(e,`Appel sans réponse noté (${e.tentatives.length}).`,'📵');
 }
@@ -6820,7 +6908,7 @@ function ecarterEntrant(id){
   Object.assign(e,{statut:'ecarte',motif:[val('ec-motif'),val('ec-prec').trim()].filter(Boolean).join(' – '),ecarteLe:new Date().toISOString()});
   logAct('Lead entrant écarté ('+val('ec-motif')+')',e.nom);saveStore();closeModal();toast('Lead écarté.','🗂️');go('entrants');
 }
-function retablirEntrant(id){const e=ENTRANTS.find(x=>x.id===id);if(!e)return;e.statut='a_traiter';delete e.motif;delete e.ecarteLe;saveStore();toast('Lead remis à traiter.','↩️');go('entrants');}
+function retablirEntrant(id){const e=ENTRANTS.find(x=>x.id===id);if(!e)return;e.statut='a_traiter';delete e.motif;delete e.ecarteLe;delete e.rappel;saveStore();toast('Lead remis à traiter.','↩️');go('entrants');}
 /* Commercial : premier appel */
 function premierAppelFait(leadId){
   const l=LEADS.find(x=>x.id===leadId);if(!l||l.premierAppel)return;
