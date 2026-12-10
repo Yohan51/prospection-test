@@ -6194,14 +6194,12 @@ function rhHtmlEntretiens(){
   const sans=rhSalaries().filter(s=>!parSal.has(s.id));
   const auj=todayISO();
   const cartes=[...parSal.entries()].map(([k,E])=>{
-    const dern=E[0],prochain=E.map(e=>e.prochain).filter(Boolean).sort().pop(),dernPro=E.find(e=>e.trameId==='t-pro');
-    const proDu=dernPro?new Date(new Date(dernPro.date).setFullYear(new Date(dernPro.date).getFullYear()+2)).toISOString().slice(0,10):null;
+    const dern=E[0],prochain=E.map(e=>e.prochain).filter(Boolean).sort().pop();
     return `<div class="card" style="margin-bottom:12px"><div class="card-bd">
       <div class="flex" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
         <div><div class="t-main" style="font-size:15px">${esc(dern.salarieNom)}</div><div class="t-sub">${esc(dern.poste||'')}${dern.poste?' · ':''}${E.length} entretien${E.length>1?'s':''}</div></div>
         <div class="flex gap" style="flex-wrap:wrap">
           ${prochain?`<span class="chip ${prochain<auj?'chip-rouge':'chip-bleu'}">Prochain : ${fmtDate(prochain)}</span>`:''}
-          ${proDu?`<span class="chip ${proDu<auj?'chip-rouge':'chip-gris'}">Entretien pro. à refaire avant le ${fmtDate(proDu)}</span>`:`<span class="chip chip-ambre">Aucun entretien professionnel</span>`}
         </div></div>
       <table class="tbl" style="margin-top:8px"><tbody>${E.map(e=>`<tr style="cursor:pointer" onclick="rhOuvrirEntretien('${e.id}')">
         <td style="width:110px">${fmtDate(e.date)}</td><td>${esc(e.trameNom)}</td>
