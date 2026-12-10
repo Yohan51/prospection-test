@@ -3928,6 +3928,7 @@ VIEWS.agenda=function(){
       <div class="ag-nav">
         ${session.role==='direction'?`<select class="ag-sel" onchange="AG.com=this.value;renderAgenda()"><option value="tous">Toute l’équipe</option>${vendeurs().map(c=>`<option value="${c.id}" ${AG.com===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}
         <button class="btn btn-primary btn-sm" onclick="agPlusRdv()">+ RDV</button>
+        ${session.role==='direction'&&entATraiter().length?`<button class="btn btn-outline btn-sm" style="border-color:var(--ambre);color:#9A5B00" onclick="agPlusRdv()" title="Positionner le R1 d’un lead entrant">📥 ${entATraiter().length} lead${entATraiter().length>1?'s':''} à positionner</button>`:''}
         <button class="btn btn-outline btn-sm" onclick="openTache(null,{date:AG.vue==='jour'&&AG.ref?agIso(new Date(AG.ref)):todayISO()})">+ Tâche</button>
         <button class="btn btn-outline btn-sm" onclick="openAgendasPerso()" title="Afficher vos agendas personnels (iCloud, Google…)">📅 Agendas</button>
         <div class="seg">${vues.map(([k,t])=>`<button class="${AG.vue===k?'on':''}" onclick="agVue('${k}')">${t}</button>`).join('')}</div>
@@ -4244,7 +4245,10 @@ function nrFiltrer(){
   const dir=session.role==='direction',com=dir?val('nr-com'):session.id;
   const leads=(dir?LEADS:myLeads()).filter(l=>!l.anonymise&&!stage(l.stage).lost&&(!q?(!dir||l.commercialId===com):agNorm(l.nom+' '+(l.ville||'')+' '+(l.tel||'')).includes(q)))
     .sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||''))).slice(0,q?15:6);
-  box.innerHTML=(q?'':'<div class="t-sub" style="margin:6px 0 2px">Derniers prospects :</div>')+(leads.length?leads.map(l=>`<button type="button" class="ag-li" style="width:100%;background:none;border:0;border-bottom:1px solid #EEF1F4;text-align:left;cursor:pointer;font:inherit" onclick="nrChoisir(${l.id})">
+  const ents=dir&&window._nr.type!=='Autre'?entATraiter().filter(e=>!q||agNorm([e.nom,e.ville,e.tel].join(' ')).includes(q)):[];
+  box.innerHTML=(ents.length?`<div class="t-sub" style="margin:6px 0 2px;color:var(--rouge);font-weight:600">📥 Leads entrants à positionner (${ents.length})</div>`+ents.map(e=>`<button type="button" class="ag-li" style="width:100%;background:#FFF6E5;border:0;border-bottom:1px solid #F1E3C4;text-align:left;cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:8px 10px" onclick="nrChoisirEntrant(${e.id})">
+      <div><div class="t-main">${esc(e.nom||'Sans nom')}</div><div class="t-sub">${esc([srcLabel(e.source),e.ville,e.tel].filter(Boolean).join(' · '))}</div></div><span class="t-sub">Choisir ›</span></button>`).join(''):'')
+    +(q?'':'<div class="t-sub" style="margin:10px 0 2px">Derniers prospects :</div>')+(leads.length?leads.map(l=>`<button type="button" class="ag-li" style="width:100%;background:none;border:0;border-bottom:1px solid #EEF1F4;text-align:left;cursor:pointer;font:inherit" onclick="nrChoisir(${l.id})">
       <div><div class="t-main">${l.typeClient?'🏢 ':''}${esc(l.nom)}</div><div class="t-sub">${esc([stage(l.stage).label,l.ville].filter(Boolean).join(' · '))}</div></div><span class="t-sub">Choisir ›</span></button>`).join('')
     :'<p class="muted" style="font-size:13px;margin:6px 0">Aucun prospect trouvé. Créez-le avec « + Nouveau prospect ».</p>');
 }
@@ -4258,9 +4262,20 @@ function nrChoisir(id){
   document.getElementById('nr-cherche').style.display='none';document.getElementById('nr-nouveau').style.display='none';
   const dir=session.role==='direction',c=document.getElementById('nr-com');if(dir&&c&&l.commercialId)c.value=l.commercialId;
 }
+/* Lead entrant choisi depuis l'agenda : le prospect sera créé à partir de la demande, puis le lead quitte le suivi */
+function nrChoisirEntrant(id){
+  const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
+  nrNouveau(true);window._nr.entrantId=id;nrType('R1');
+  const mots=String(e.nom||'').trim().split(/\s+/);
+  const set=(k,v)=>{const z=document.getElementById(k);if(z)z.value=v||'';};
+  set('nr-civ',e.civ);set('nr-prenom',e.prenom||(e.nomF?'':mots.length>1?mots[0]:''));set('nr-nomf',e.nomF||(mots.length>1?mots.slice(1).join(' '):mots[0]));
+  set('nr-tel',e.tel);set('nr-adresse',e.adresse);set('nr-cp',e.cp);set('nr-ville',e.ville);
+  const msg=nettoyerMsgLead(e.message);
+  document.getElementById('nr-choisi').innerHTML=`<div style="background:#FFF6E5;border-radius:var(--r-s);padding:9px 12px;margin-bottom:8px;font-size:13px">📥 <b>Lead entrant</b> (${esc(srcLabel(e.source))}, reçu le ${fmtDateTime(e.recu)})${msg?`<div class="t-sub" style="margin-top:4px;white-space:pre-wrap">${esc(msg.slice(0,300))}${msg.length>300?'…':''}</div>`:''}</div>`;
+}
 function nrChanger(){window._nr.leadId=null;document.getElementById('nr-choisi').innerHTML='';document.getElementById('nr-cherche').style.display='';nrType(window._nr.type);nrFiltrer();}
 function nrNouveau(oui){
-  window._nr.nouveau=oui;window._nr.leadId=null;document.getElementById('nr-choisi').innerHTML='';
+  window._nr.nouveau=oui;window._nr.leadId=null;window._nr.entrantId=null;document.getElementById('nr-choisi').innerHTML='';
   document.getElementById('nr-cherche').style.display=oui?'none':'';document.getElementById('nr-nouveau').style.display=oui?'':'none';
   if(oui){const q=val('nr-q').trim();if(q&&!val('nr-nomf'))document.getElementById('nr-nomf').value=q;setTimeout(()=>document.getElementById(val('nr-nomf')?'nr-tel':'nr-nomf').focus(),30);}
   nrType(window._nr.type);
@@ -4279,7 +4294,14 @@ function nrEnregistrer(){
       tel:val('nr-tel').trim(),email:'',adresse:val('nr-adresse').trim(),cp:val('nr-cp').trim(),ville:val('nr-ville').trim(),
       prestation:'',montant:0,source:'',commercialId:com,commercialId2:null,notes:''};
     const pos=coordsAdresse('nr');if(pos)Object.assign(l,pos);
-    LEADS.push(l);logAct('Nouveau prospect créé (agenda)',l.nom);
+    const en=n.entrantId&&ENTRANTS.find(x=>x.id===n.entrantId);
+    if(en){
+      const ech=echeanceEntrant(en.recu);entPremierContact(en);finirTacheRappel(en);
+      Object.assign(l,{source:en.source==='instagram'?'instagram':en.source,email:en.email||'',lat:en.lat||l.lat,lng:en.lng||l.lng,premierAppel:en.premierAppel,
+        notes:nettoyerMsgLead(en.message)?`Demande (${srcLabel(en.source)}, ${fmtDateTime(en.recu)}) :\n${nettoyerMsgLead(en.message)}`:'',entrant:{id:en.id,recu:en.recu,echeance:ech?ech.toISOString():''}});
+      Object.assign(en,{statut:'attribue',attribueA:com,attribueLe:new Date().toISOString(),leadId:l.id});
+    }
+    LEADS.push(l);logAct(en?'R1 positionné depuis l’agenda (lead entrant)':'Nouveau prospect créé (agenda)',l.nom);
   }
   const rdv={id:SEQ.rdv++,leadId:l?l.id:null,type,date,heure,duree,commercialId:com||(l&&l.commercialId)||session.id,compteRendu:val('nr-note').trim(),fait:false};
   if(type==='Autre'){rdv.titre=val('nr-titre').trim();if(!l)rdv.lieu=val('nr-lieu').trim();}
