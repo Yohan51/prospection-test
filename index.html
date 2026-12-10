@@ -847,6 +847,7 @@ const NAV={
     {id:'ventes',    label:'Mes ventes'},
     {id:'agenda',    label:'Mon agenda'},
     {id:'taches',    label:'Mes tâches'},
+    {id:'mes-entretiens',label:'Mes entretiens'},
   ],
   technique:[
     {cat:'Chantiers'},
@@ -854,12 +855,14 @@ const NAV={
     {id:'chantiers', label:'Chantiers'},
     {id:'planning',  label:'Planning'},
     {id:'taches',    label:'Mes tâches'},
+    {id:'mes-entretiens',label:'Mes entretiens'},
     {id:'equipe',    label:'Équipe'},
   ],
   operateur:[
     {cat:'Mon travail'},
     {id:'mes-chantiers',label:'Mes chantiers'},
     {id:'mon-planning', label:'Mon planning'},
+    {id:'mes-entretiens',label:'Mes entretiens'},
   ],
 };
 
@@ -880,6 +883,7 @@ const SVG={
   report:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
   photo:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
   camera:'<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  'mes-entretiens':'<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M7.5 17.5c.8-2 2.5-3 4.5-3s3.7 1 4.5 3"/>',
   rh:'<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M7.5 17.5c.8-2 2.5-3 4.5-3s3.7 1 4.5 3"/>',
   equipe:'<path d="M17 21v-2a4 4 0 0 0-3-3.87M9 21v-2a4 4 0 0 1 3-3.87"/><circle cx="9" cy="7" r="3.2"/><circle cx="16" cy="8" r="2.6"/>',
   reglages:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v2.5M12 19v2.5M4.6 7l2.2 1.3M17.2 15.7l2.2 1.3M4.6 17l2.2-1.3M17.2 8.3l2.2-1.3"/>',
@@ -6375,6 +6379,39 @@ function rhImprimer(){
   const w=window.open('','_blank');
   if(!w){toast('Autorisez l’ouverture de fenêtres pour imprimer.','⚠️');return;}
   w.document.open();w.document.write(html);w.document.close();
+}
+
+/* ── Côté salarié : ses entretiens finalisés, en lecture (servis par le Pi, jamais synchronisés) ── */
+let MES_ENT={charge:false,liste:[],erreur:''};
+VIEWS['mes-entretiens']=function(){
+  if(!synchroActive())return `<div class="empty"><b>Indisponible hors connexion au serveur</b><p>Vos entretiens sont conservés sur le serveur de l’entreprise.</p></div>`;
+  if(!MES_ENT.charge)return `<div class="empty"><b>Chargement…</b></div>`;
+  if(MES_ENT.erreur)return `<div class="empty"><b>Impossible de charger vos entretiens</b><p>${esc(MES_ENT.erreur)}</p></div>`;
+  if(!MES_ENT.liste.length)return `<div class="empty"><div class="em-ic">${icon('rh',40)}</div><b>Aucun entretien pour l’instant</b><p>Vos entretiens apparaîtront ici une fois finalisés par la direction.</p></div>`;
+  const prochain=MES_ENT.liste.map(e=>e.prochain).filter(Boolean).sort().pop();
+  return `${prochain&&prochain>=todayISO()?`<div style="margin-bottom:12px"><span class="chip chip-bleu">Prochain entretien prévu le ${fmtDate(prochain)}</span></div>`:''}
+    <div class="card"><div class="card-bd flush"><table class="tbl"><tbody>${MES_ENT.liste.map((e,i)=>`<tr style="cursor:pointer" onclick="voirMonEntretien(${i})">
+      <td style="width:120px">${fmtDate(e.date)}</td><td class="t-main">${esc(e.trameNom)}</td><td class="right"><button class="btn btn-outline btn-sm">Voir</button></td></tr>`).join('')}</tbody></table></div></div>
+    <p class="muted" style="font-size:12px;margin-top:8px">Visible par vous et par la direction uniquement.</p>`;
+};
+VIEW_AFTER['mes-entretiens']=function(){
+  if(MES_ENT.charge||!synchroActive())return;
+  appelServeur('/pf/rh/moi').then(r=>r.json()).then(d=>{MES_ENT={charge:true,liste:d.entretiens||[],erreur:''};})
+    .catch(e=>{MES_ENT={charge:true,liste:[],erreur:e.message};}).finally(()=>{if(currentView()==='mes-entretiens'){go('mes-entretiens');MES_ENT.charge=false;}});
+};
+function voirMonEntretien(i){
+  const e=MES_ENT.liste[i];if(!e)return;
+  const rep=q=>{const v=(e.reponses||{})[q.id];if(q.type==='note')return v?esc(RH_NOTES[v]):'—';return v?esc(v).replace(/\n/g,'<br>'):'—';};
+  const ob=(e.objectifs||[]).filter(o=>o.texte);
+  openModal(e.trameNom,`${fmtDate(e.date)}${e.poste?' · '+e.poste:''}`,`
+    ${(e.sections||[]).map(s=>`<div class="sec-lbl" style="margin-top:14px">${esc(s.titre||'')}</div>
+      ${s.questions.map(q=>`<div style="margin:0 0 10px"><div style="font-weight:600;font-size:13.5px">${esc(q.libelle)}</div><div style="font-size:13.5px;margin-top:2px">${rep(q)}</div></div>`).join('')}`).join('')}
+    ${ob.length?`<div class="sec-lbl" style="margin-top:14px">Objectifs fixés</div><ul style="margin:0 0 0 18px;padding:0;font-size:13.5px">${ob.map(o=>`<li>${esc(o.texte)}${o.echeance?' – pour le '+fmtDate(o.echeance):''}</li>`).join('')}</ul>`:''}
+    <div class="sec-lbl" style="margin-top:14px">Commentaires</div>
+    <div style="margin:0 0 10px"><div style="font-weight:600;font-size:13.5px">Commentaire du responsable</div><div style="font-size:13.5px">${esc(e.comManager||'—').replace(/\n/g,'<br>')}</div></div>
+    <div style="margin:0 0 10px"><div style="font-weight:600;font-size:13.5px">Votre commentaire</div><div style="font-size:13.5px">${esc(e.comSalarie||'—').replace(/\n/g,'<br>')}</div></div>
+    ${e.prochain?`<p class="muted" style="font-size:13px">Prochain entretien prévu le ${fmtDate(e.prochain)}.</p>`:''}`,
+    `<button class="btn btn-outline" onclick="_rhEnt=MES_ENT.liste[${i}];rhImprimer()">🖨️ Imprimer / PDF</button><button class="btn btn-primary" onclick="closeModal()">Fermer</button>`,true);
 }
 
 /* ═══════════ LEADS ENTRANTS ═══════════
