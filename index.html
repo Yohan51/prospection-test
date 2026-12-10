@@ -6596,7 +6596,7 @@ function htmlEntATraiter(){
       ${T.length?`<div class="t-sub" style="margin-top:6px">📵 ${T.length} appel${T.length>1?'s':''} sans réponse · dernier ${new Date(T[T.length-1].le).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'})} à ${hTxt(new Date(T[T.length-1].le))}${T.length>1?'':''}</div>`:''}
       <div class="ent-actions">
         <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="entNeRepondPas(${e.id})">📵 Ne répond pas</button><button class="btn btn-outline btn-sm" onclick="openEntRappel(${e.id})">🔔 À rappeler…</button></div>
-        <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="openEntSansSuite(${e.id})">Sans suite…</button><button class="btn btn-primary btn-sm" onclick="openEntR1(${e.id})">📅 R1 positionné</button></div>
+        <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-ghost btn-sm" onclick="openEntSansSuite(${e.id})">Sans suite…</button><button class="btn btn-primary btn-sm" onclick="openEntR1(${e.id})">📅 Positionner R1</button></div>
       </div>
     </div></div>`;}).join('');
 }
@@ -6663,7 +6663,7 @@ function openEntR1(id){
   const dem=agIso(new Date(Date.now()+864e5)),coms=vendeurs();
   /* prénom / nom : ceux du formulaire, sinon « Prénom Nom » découpé */
   const mots=String(e.nom||'').trim().split(/\s+/),pr=e.prenom||(e.nomF?'':mots.length>1?mots[0]:''),nf=e.nomF||(mots.length>1?mots.slice(1).join(' '):mots[0]||'');
-  openModal('R1 positionné',e.nom,`
+  openModal('Positionner un R1',e.nom,`
     <div class="form-row">
       <div class="field"><label>Commercial</label><select id="e1-com" onchange="entR1Dispo()">${coms.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label>Prestation</label><select id="e1-prest">${PRESTATIONS.map(x=>`<option value="${x.key}">${esc(x.label)}</option>`).join('')}</select></div>
