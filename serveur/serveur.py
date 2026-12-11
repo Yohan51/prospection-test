@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.16.0'
+VERSION = '1.17.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -129,6 +129,198 @@ def sans_sms_passes(etat):
     return etat
 
 
+# ── Périmètre par rôle ───────────────────────────────────
+# La direction reçoit tout. Les autres ne reçoivent que ce qui les concerne :
+#   commercial : ses prospects (et ceux de ses RDV et tâches), leurs RDV et chantiers, les leads entrants qui lui
+#                sont attribués, ses tâches ; ni trésorerie, ni charges, ni encaissements.
+#   technique  : tous les chantiers et les prospects liés, ses tâches et RDV.
+#   opérateur  : les chantiers où il est affecté (sans montant ni coût), ses tâches et RDV.
+# À l'envoi, un appareil hors direction ne peut modifier ou supprimer que des fiches de son périmètre.
+COLS_PF = ('LEADS', 'RDVS', 'CHANTIERS', 'CHARGES', 'ENCAISSEMENTS', 'ENTRANTS', 'TACHES')
+MASQUES = {'operateur': {'CHANTIERS': ('montantHT', 'coutMateriel')}}
+_cache_etats, _verrou_etats = {}, threading.Lock()
+
+
+def lire_etats_pf():
+    """→ [(appareil, etat, mtime)] des états de la plateforme, relus seulement s'ils ont changé."""
+    dossier = os.path.join(DATA, 'pf', 'etats')
+    out, vus = [], set()
+    with _verrou_etats:
+        for f in sorted(os.listdir(dossier)):
+            if not f.endswith('.json'):
+                continue
+            p = os.path.join(dossier, f)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            cle = (st.st_mtime_ns, st.st_size)
+            vus.add(f)
+            if f not in _cache_etats or _cache_etats[f][0] != cle:
+                try:
+                    with open(p, encoding='utf-8') as fh:
+                        e = json.load(fh)
+                except (OSError, ValueError):
+                    continue
+                _cache_etats[f] = (cle, e if isinstance(e, dict) else {}, st.st_mtime)
+            out.append((f[:-5], _cache_etats[f][1], _cache_etats[f][2]))
+        for f in set(_cache_etats) - vus:
+            del _cache_etats[f]
+    return out
+
+
+def proprietaire(appareil, etat):
+    par = etat.get('par')
+    if isinstance(par, str) and par:
+        return par
+    m = re.match(r'^pf-([A-Za-z0-9_]+)-[a-z0-9]+$', appareil)
+    return m.group(1) if m else None
+
+
+def union_pf(etats, sauf=None):
+    """Version la plus récente de chaque fiche, tous appareils confondus (sauf un), fiches supprimées retirées."""
+    u, suppr = {c: {} for c in COLS_PF}, {}
+    for app, e, _ in etats:
+        if app == sauf:
+            continue
+        for s in e.get('SUPPR') or []:
+            if isinstance(s, dict) and s.get('col') in u:
+                k = (s['col'], str(s.get('id')))
+                suppr[k] = max(suppr.get(k, 0), s.get('maj') or 0)
+        for col in COLS_PF:
+            for r in e.get(col) or []:
+                if isinstance(r, dict) and r.get('id') is not None:
+                    k = str(r['id'])
+                    if k not in u[col] or (r.get('maj') or 0) > (u[col][k].get('maj') or 0):
+                        u[col][k] = r
+    for (col, k), maj in suppr.items():
+        if k in u[col] and (u[col][k].get('maj') or 0) <= maj:
+            del u[col][k]
+    return u
+
+
+def perimetre(c, u):
+    """→ {col: identifiants visibles} pour ce compte ; None = tout (direction)."""
+    role, moi = c.get('role'), c['id']
+    if role == 'direction':
+        return None
+    sid = lambda x: None if x is None else str(x)
+    v = {col: set() for col in COLS_PF}
+    v['TACHES'] = {k for k, r in u['TACHES'].items() if moi in (r.get('pour'), r.get('par'))}
+    leads = {sid(u['TACHES'][k].get('leadId')) for k in v['TACHES']}
+    v['RDVS'] = {k for k, r in u['RDVS'].items() if r.get('commercialId') == moi}
+    if role == 'commercial':
+        siens = {k for k, r in u['LEADS'].items() if moi in (r.get('commercialId'), r.get('commercialId2'))}
+        leads |= siens
+        v['RDVS'] |= {k for k, r in u['RDVS'].items() if sid(r.get('leadId')) in siens}
+        v['ENTRANTS'] = {k for k, r in u['ENTRANTS'].items() if r.get('attribueA') == moi}
+        v['CHANTIERS'] = {k for k, r in u['CHANTIERS'].items() if sid(r.get('leadId')) in siens}
+    elif role == 'technique':
+        v['CHANTIERS'] = set(u['CHANTIERS'])
+    elif role == 'operateur':
+        v['CHANTIERS'] = {k for k, r in u['CHANTIERS'].items() if moi in (r.get('operateurIds') or [])}
+    leads |= {sid(u['RDVS'][k].get('leadId')) for k in v['RDVS']}
+    if role == 'technique':
+        leads |= {sid(u['CHANTIERS'][k].get('leadId')) for k in v['CHANTIERS']}
+    v['LEADS'] = {k for k in leads if k in u['LEADS']}
+    return v
+
+
+def masquer(role, col, r):
+    champs = MASQUES.get(role, {}).get(col)
+    return {k: x for k, x in r.items() if k not in champs} if champs else r
+
+
+def nom_de(c):
+    return str(c.get('nom') or c['id']).strip().lower()
+
+
+def etat_pour(c, e, vis):
+    """Copie d'un état d'appareil réduite au périmètre du compte."""
+    role, out = c.get('role'), {}
+    for k, x in e.items():
+        if k in COLS_PF:
+            out[k] = [masquer(role, k, r) for r in (x or []) if isinstance(r, dict) and str(r.get('id')) in vis[k]]
+        elif k == 'PILOTAGE':
+            out[k] = {'rgpd': x['rgpd']} if isinstance(x, dict) and 'rgpd' in x else {}
+        elif k == 'JOURNAL':
+            out[k] = [j for j in (x or []) if isinstance(j, dict) and str(j.get('who', '')).strip().lower() == nom_de(c)]
+        elif k in ('smsAFaire', 'agendaRdv'):
+            continue
+        else:
+            out[k] = x
+    return out
+
+
+def controler_envoi(c, e, appareil):
+    """État déposé par un compte hors direction : ne garde que ce qu'il a le droit de modifier."""
+    role, moi = c.get('role'), c['id']
+    u = union_pf(lire_etats_pf(), sauf=appareil)
+    vis = perimetre(c, u)
+    for col in COLS_PF:
+        garde = []
+        for r in e.get(col) or []:
+            if not isinstance(r, dict) or r.get('id') is None:
+                continue
+            k = str(r['id'])
+            if k in u[col] and k not in vis[col]:
+                continue                                   # fiche de quelqu'un d'autre : ignorée
+            champs = MASQUES.get(role, {}).get(col)
+            if champs:                                     # champs masqués : on remet la valeur connue du serveur
+                r = {x: y for x, y in r.items() if x not in champs}
+                if k in u[col]:
+                    r.update({x: u[col][k][x] for x in champs if x in u[col][k]})
+            garde.append(r)
+        e[col] = garde
+    def suppr_ok(s):
+        k = str(s.get('id'))
+        if k not in u[s['col']]:
+            return True                                    # déjà supprimée ailleurs, ou jamais envoyée
+        if k not in vis[s['col']]:
+            return False
+        # Un prospect vu seulement par une tâche ou un RDV : consultable, pas supprimable
+        return s['col'] != 'LEADS' or role != 'commercial' or moi in (u['LEADS'][k].get('commercialId'), u['LEADS'][k].get('commercialId2'))
+    e['SUPPR'] = [s for s in e.get('SUPPR') or [] if isinstance(s, dict) and s.get('col') in u and suppr_ok(s)]
+    for k in ('PILOTAGE', 'STAGES', 'MAJ_GLOBAL'):
+        e.pop(k, None)
+    e['JOURNAL'] = [j for j in e.get('JOURNAL') or [] if isinstance(j, dict) and str(j.get('who', '')).strip().lower() == nom_de(c)]
+    e['smsAFaire'] = [x for x in e.get('smsAFaire') or [] if isinstance(x, dict) and x.get('pour') == moi]
+    e['agendaRdv'] = [x for x in e.get('agendaRdv') or [] if isinstance(x, dict) and x.get('pour') == moi]
+    return e
+
+
+def norm_doublon(x):
+    return re.sub(r'[^a-z0-9@.]', '', re.sub(r'\s+', '', str(x or '').lower()))
+
+
+def chercher_doublon(q):
+    """Anti-doublon pour qui ne voit pas tous les prospects : dit seulement qui suit déjà ce client, jamais sa fiche."""
+    t, m, a, v = (norm_doublon(q.get(k)) for k in ('tel', 'email', 'adresse', 'ville'))
+    nv = norm_doublon(q.get('nom')) + v
+    noms = {x['id']: x.get('nom', x['id']) for x in comptes()}
+    for r in union_pf(lire_etats_pf())['LEADS'].values():
+        if r.get('anonymise'):
+            continue
+        crit = ('téléphone' if t and norm_doublon(r.get('tel')) == t else
+                'e-mail' if m and norm_doublon(r.get('email')) == m else
+                'adresse' if a and v and norm_doublon(r.get('adresse')) == a and norm_doublon(r.get('ville')) == v else
+                'nom + ville' if nv and norm_doublon(r.get('nom')) + norm_doublon(r.get('ville')) == nv else None)
+        if crit:
+            return {'doublon': True, 'critere': crit, 'suiviPar': noms.get(r.get('commercialId'), 'un collègue'), 'id': r.get('id')}
+    return {'doublon': False}
+
+
+def etat_source(pour):
+    """État le plus récent qui contient forcément tout ce qui concerne cette personne : le sien ou celui d'un
+    appareil de la direction (None = l'équipe entière : direction seulement). À défaut, le plus récent tout court."""
+    roles = {x['id']: x.get('role') for x in comptes()}
+    etats = lire_etats_pf()
+    ok = [x for x in etats if (proprietaire(x[0], x[1]) == pour and pour is not None)
+          or roles.get(proprietaire(x[0], x[1])) == 'direction']
+    choix = ok or etats
+    return max(choix, key=lambda x: x[2])[1] if choix else {}
+
+
 # ── Relais SMS ───────────────────────────────────────────
 # La plateforme publique, dans son état, la liste « smsAFaire » (confirmations, rappels de la veille).
 # Le téléphone de chaque personne (raccourci iPhone, MacroDroid) demande « le SMS suivant » qui lui revient,
@@ -174,15 +366,11 @@ def file_sms(pour):
     d'après l'état de plateforme le plus récent."""
     if isinstance(pour, str):
         pour = {pour}
-    dossier = os.path.join(DATA, 'pf', 'etats')
-    fichiers = [os.path.join(dossier, f) for f in os.listdir(dossier) if f.endswith('.json')]
-    if not fichiers:
-        return []
-    try:
-        with open(max(fichiers, key=os.path.getmtime), encoding='utf-8') as f:
-            items = json.load(f).get('smsAFaire') or []
-    except (OSError, ValueError):
-        return []
+    # Chaque personne : sa liste vient de son propre appareil ou de la direction, les seuls qui voient tous ses RDV
+    personnes = pour if pour is not None else {x['id'] for x in comptes() if x.get('role') != 'relais'}
+    items = []
+    for p in sorted(personnes):
+        items += [it for it in (etat_source(p).get('smsAFaire') or []) if isinstance(it, dict) and it.get('pour') == p]
     maintenant, reg, out = datetime.now(timezone.utc), lire_registre(), []
     if not heures_ok(maintenant):
         return []
@@ -261,18 +449,10 @@ def ics_date(iso):
     return d.astimezone(timezone.utc).strftime('%Y%m%dT%H%M%SZ') if d else None
 
 
-def rdv_agenda():
-    """RDV publiés par l'appareil qui a envoyé l'état le plus récent."""
-    dossier = os.path.join(DATA, 'pf', 'etats')
-    try:
-        fichiers = [os.path.join(dossier, f) for f in os.listdir(dossier) if f.endswith('.json')]
-        if not fichiers:
-            return []
-        with open(max(fichiers, key=os.path.getmtime), encoding='utf-8') as f:
-            evs = json.load(f).get('agendaRdv') or []
-        return [e for e in evs if isinstance(e, dict)]
-    except (OSError, ValueError):
-        return []
+def rdv_agenda(pour=None):
+    """RDV publiés par l'état le plus récent qui voit tout ce qui concerne cette personne (None = toute l'équipe)."""
+    evs = etat_source(pour).get('agendaRdv') or []
+    return [e for e in evs if isinstance(e, dict) and (pour is None or e.get('pour') == pour)]
 
 
 DOUBLON = timedelta(minutes=15)
@@ -300,7 +480,7 @@ def deja_invite(debut_iso, invits):
 
 
 def agenda_ics(c, equipe):
-    evs = rdv_agenda()
+    evs = rdv_agenda(None if equipe else c['id'])
     invits = invitations(c['id'])
     noms = {x['id']: x.get('nom', x['id']) for x in comptes()}
     maint = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
@@ -934,7 +1114,7 @@ def synchro_google(ident):
                 cal, compte['agenda'], compte['faits'] = r['id'], r['id'], {}
             base = '%s/calendars/%s/events' % (G_CAL, urllib.parse.quote(cal, safe=''))
             voulus = {}
-            for e in rdv_agenda():
+            for e in rdv_agenda(ident):
                 if e.get('pour') == ident and ID_OK.match(str(e.get('uid', ''))) and (e.get('journee') or (e.get('debut') and e.get('fin'))):
                     voulus[e['uid']] = g_corps(e)
             faits, n = compte.setdefault('faits', {}), 0
@@ -1223,10 +1403,20 @@ class Gestion(BaseHTTPRequestHandler):
             fichiers = sorted(f for f in os.listdir(etats) if f.endswith('.json') and f[:-5] != sauf)
             empreinte = hashlib.sha1(('%d|' % (time.time() // 900)).encode() + '|'.join(
                 '%s:%d:%d' % (f, os.path.getmtime(os.path.join(etats, f)) * 1000, os.path.getsize(os.path.join(etats, f)))
-                for f in fichiers).encode()).hexdigest()
+                for f in fichiers).encode() + ('|%s|%s' % (c['id'], c.get('role'))).encode()).hexdigest()
             etag = '"%s"' % empreinte
             if self.headers.get('If-None-Match') == etag:
                 return self.repondre(304, autres={'ETag': etag})
+            if esp == 'pf' and c.get('role') != 'direction':
+                etats = lire_etats_pf()
+                u = union_pf(etats)
+                vis = perimetre(c, u)
+                return self.repondre(200, {
+                    'appareils': [{'id': a, 'etat': etat_pour(c, e, vis)} for a, e, _ in etats if a != sauf and e.get('app') == ESPACES['pf']],
+                    # Ce que l'appareil ne doit plus garder (fiche passée à un collègue, données d'avant ce filtrage…)
+                    'perimetre': {'retirer': {col: [[r['id'], r.get('maj') or 0] for k, r in u[col].items() if k not in vis[col]] for col in COLS_PF},
+                                  'masques': MASQUES.get(c.get('role'), {}), 'journalDe': c.get('nom') or c['id']}},
+                    autres={'ETag': etag})
             appareils = []
             for f in fichiers:
                 try:
@@ -1237,7 +1427,13 @@ class Gestion(BaseHTTPRequestHandler):
                     pass
             return self.repondre(200, {'appareils': appareils}, autres={'ETag': etag})
         if parts[1:] == ['photos']:
-            return self.repondre(200, {'photos': sorted({f.rsplit('.', 1)[0] for f in os.listdir(photos) if not f.endswith('.tmp')})})
+            presentes = {f.rsplit('.', 1)[0] for f in os.listdir(photos) if not f.endswith('.tmp')}
+            if esp == 'pf' and c.get('role') != 'direction':
+                u = union_pf(lire_etats_pf())
+                vis = perimetre(c, u)
+                miennes = set(re.findall(r'idb:(ph[A-Za-z0-9]+)', json.dumps([u[col][k] for col in COLS_PF for k in vis[col]])))
+                presentes &= miennes
+            return self.repondre(200, {'photos': sorted(presentes)})
         if len(parts) == 3 and parts[1] == 'photo' and ID_OK.match(parts[2]):
             for ext, typ in TYPES.values():
                 f = os.path.join(photos, parts[2] + '.' + ext)
@@ -1319,6 +1515,16 @@ class Gestion(BaseHTTPRequestHandler):
                 idx.append(doc)
                 ecrire_index(d, idx)
             return self.repondre(200, doc)
+        if parts == ['pf', 'doublon']:
+            corps = self.lire_corps(5000)
+            if corps is None:
+                return
+            try:
+                q = json.loads(corps)
+                assert isinstance(q, dict)
+            except (ValueError, AssertionError):
+                return self.repondre(400, {'erreur': 'Requête illisible'})
+            return self.repondre(200, chercher_doublon(q))
         if parts[:2] == ['pf', 'leads'] and len(parts) == 3 and parts[2] in ('config', 'verifier'):
             if c.get('role') != 'direction':
                 return self.repondre(403, {'erreur': 'Réservé à la direction'})
@@ -1447,6 +1653,15 @@ class Gestion(BaseHTTPRequestHandler):
                     assert isinstance(etat.get('portes'), list)
             except (ValueError, AssertionError, AttributeError):
                 return self.repondre(400, {'erreur': 'Données illisibles'})
+            if esp == 'pf':
+                ancien = next((e for a, e, _ in lire_etats_pf() if a == parts[2]), None)
+                if ancien is not None and proprietaire(parts[2], ancien) not in (None, c['id']):
+                    return self.repondre(403, {'erreur': 'Cet appareil est enregistré au nom d’un autre compte'})
+                if c.get('role') != 'direction':
+                    etat = controler_envoi(c, etat, parts[2])
+                if c.get('role') != 'direction' or etat.get('par') != c['id']:
+                    etat['par'] = c['id']
+                    corps = json.dumps(etat, ensure_ascii=False).encode('utf-8')
             ecrire(os.path.join(base, 'etats', parts[2] + '.json'), corps)
             if esp == 'pf':
                 _reveil_g.set()                  # Google Agenda : recopie peu après
@@ -1458,6 +1673,8 @@ class Gestion(BaseHTTPRequestHandler):
             t = TYPES.get(corps[:2])
             if not t or (t[0] == 'webp' and corps[8:12] != b'WEBP') or (t[0] == 'pdf' and (esp != 'pf' or corps[:5] != b'%PDF-')):
                 return self.repondre(400, {'erreur': 'Image non reconnue'})
+            if any(os.path.exists(os.path.join(base, 'photos', parts[2] + '.' + x)) for x, _ in TYPES.values()):
+                return self.repondre(200, {'ok': True, 'deja': True})   # une photo déposée n'est jamais remplacée
             ecrire(os.path.join(base, 'photos', parts[2] + '.' + t[0]), corps)
             return self.repondre(200, {'ok': True})
         self.repondre(404, {'erreur': 'Inconnu'})

@@ -1510,6 +1510,35 @@ function fusionnerEtat(e){
   return n;
 }
 
+/* ── Périmètre du compte (hors direction) : le serveur indique ce que cet appareil ne doit plus garder
+   (fiche passée à un collègue, données reçues avant le filtrage par rôle). Retrait local seulement :
+   rien n'est supprimé ailleurs (les empreintes sont recalculées sans marquer de suppression). ── */
+function appliquerPerimetre(p){
+  let n=0;
+  for(const col of COLS_SYNC){
+    const liste=(p.retirer||{})[col];if(!Array.isArray(liste)||!liste.length)continue;
+    const m=new Map(liste.map(([id,maj])=>[String(id),maj||0]));
+    const arr=COLS[col]();
+    for(let i=arr.length-1;i>=0;i--){
+      const r=arr[i],k=String(r.id);
+      if(!m.has(k)||(r.maj||0)>m.get(k))continue;                    /* modifiée ici depuis : elle part d'abord au serveur */
+      if(col==='LEADS'&&_r1&&_r1.leadId===r.id)continue;
+      arr.splice(i,1);n++;
+    }
+  }
+  for(const col in (p.masques||{})){
+    if(!COLS[col])continue;
+    for(const r of COLS[col]())for(const ch of p.masques[col])if(ch in r){delete r[ch];n++;}
+  }
+  if(p.journalDe){
+    const moi=String(p.journalDe).trim().toLowerCase(),av=JOURNAL.length;
+    JOURNAL=JOURNAL.filter(x=>String(x.who||'').trim().toLowerCase()===moi);n+=av-JOURNAL.length;
+  }
+  if(PILOTAGE&&Object.keys(PILOTAGE).some(k=>k!=='rgpd')){PILOTAGE=PILOTAGE.rgpd?{rgpd:PILOTAGE.rgpd}:{};n++;}
+  if(n){oublierEmpreintes();suivreChangements(false);}
+  return n;
+}
+
 /* ── Photos : références « idb:… » reçues → images ── */
 function blobVersDataUrl(b){return new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=ko;r.readAsDataURL(b);});}
 async function resoudrePhotos(){
@@ -1568,6 +1597,7 @@ function synchroniser(manuel){
       let recus=0;
       if(r.status!==304){
         const j=await r.json();
+        if(j.perimetre)recus+=appliquerPerimetre(j.perimetre);
         for(const a of j.appareils||[])if(a&&a.etat&&a.etat.app==='sublime-toit')recus+=fusionnerEtat(a.etat);
         SYNC.etag=r.headers.get('ETag')||'';
         if(recus){saveStore(true);await resoudrePhotos();saveStore(true);}
@@ -2426,7 +2456,7 @@ function salutation(l){
 }
 let _modeleLead=null;   /* fiche dont on reprend le client pour un nouveau dossier */
 function nouveauDossierClient(id){openLeadForm(0,id);}
-function openLeadForm(editId,modeleId){
+function openLeadForm(editId,modeleId){_formFige=null;
   const l=editId?LEADS.find(x=>x.id===editId):null;
   const m=!l&&modeleId?LEADS.find(x=>x.id===modeleId):null;_modeleLead=m||null;
   const c=l||m;            /* client : la fiche modifiée, ou celle qu'on reprend */
@@ -2549,7 +2579,19 @@ function submitLead(editId){
   /* Anti-doublon (uniquement en création) */
   if(!editId&&!_modeleLead){
     const dup=findDuplicate(nom,tel,email,adresse,ville,0);
-    if(dup){showDuplicateWarning(dup);return;}
+    if(dup){figerFormLead();showDuplicateWarning(dup);return;}
+    /* Les prospects des collègues ne sont pas sur cet appareil : on demande au serveur qui le suit déjà */
+    if(session.role!=='direction'&&synchroActive()&&navigator.onLine){
+      appelServeur('/pf/doublon',{method:'POST',body:JSON.stringify({nom,tel,email,adresse,ville}),headers:{'Content-Type':'application/json'},delai:8000})
+        .then(r=>r.json()).then(d=>{
+          if(!d||!d.doublon)return persistLead(editId);
+          figerFormLead();openModal('Doublon potentiel','Vérifiez avant de continuer',`<div style="background:var(--ambre-pale);border:1px solid #F0D9A8;border-radius:var(--r-s);padding:14px">
+            <div style="font-weight:600;color:var(--ambre);margin-bottom:6px">Ce client est déjà suivi</div>
+            <div style="font-size:13px;color:var(--ardoise)">Un prospect avec le même <b>${esc(d.critere)}</b> est suivi par <b>${esc(d.suiviPar)}</b>. Voyez avec lui ou avec la direction avant de le créer.</div></div>`,
+            `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button><button class="btn btn-primary" onclick="persistLead(0)">Créer quand même</button>`);
+        }).catch(()=>persistLead(editId));
+      return;
+    }
   }
   persistLead(editId);
 }
@@ -2572,6 +2614,9 @@ function showDuplicateWarning(dup){
 }
 
 function persistLead(editId){
+  try{return persistLead_(editId);}finally{_formFige=null;}
+}
+function persistLead_(editId){
   const data={
     ...(f=>({nom:f.nom,civ:f.civ,prenom:f.prenom,nomF:f.nomF,typeClient:f.type,entreprise:f.entreprise}))(lireFormLead()),
     tel:val('lf-tel').trim(), email:val('lf-email').trim(),
@@ -5801,7 +5846,10 @@ function resetData(){
 ═══════════════════════════════════════════════════════════ */
 
 /* ─────────── Utilitaires ─────────── */
-function val(id){const e=document.getElementById(id);return e?e.value:'';}
+/* Formulaire prospect figé le temps d'un avertissement « doublon » (la fenêtre remplace le formulaire) */
+let _formFige=null;
+function figerFormLead(){_formFige={};document.querySelectorAll('[id^="lf-"]').forEach(e=>{if('value' in e)_formFige[e.id]=e.value;});}
+function val(id){const e=document.getElementById(id);if(e)return e.value;return _formFige&&id in _formFige?_formFige[id]:'';}
 function setVal(id,v){const e=document.getElementById(id);if(e)e.value=v;}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function initials(n){return String(n||'?').trim().split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase();}

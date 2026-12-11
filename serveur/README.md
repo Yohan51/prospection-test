@@ -36,3 +36,20 @@ Sauvegarde automatique chaque nuit à 2 h 30 : sur la clé USB branchée au Pi
 2. Copier `/var/lib/sublime-synchro` de l'ancien vers le nouveau (ou restaurer la dernière archive), puis `sudo chown -R sublime:sublime /var/lib/sublime-synchro`.
 3. Dans la console Tailscale : supprimer l'ancien Pi, renommer le nouveau `sublime-pi`. Rien à changer sur les téléphones.
 4. Effacer la carte SD de l'ancien Pi.
+
+## Données filtrées par rôle (version 1.17.0)
+
+Le Pi n'envoie à chaque appareil que ce que son compte a le droit de voir :
+
+| Rôle | Reçoit |
+|---|---|
+| Direction | tout |
+| Commercial | ses prospects, leurs RDV et chantiers, les leads entrants qui lui sont attribués, ses tâches (et les prospects liés à ses tâches) ; ni trésorerie, ni charges, ni encaissements, ni journal des autres |
+| Responsable technique | tous les chantiers et les prospects liés, ses tâches |
+| Opérateur | les chantiers où il est affecté, sans montant ni coût matériel, ses tâches |
+
+À l'envoi, un appareil hors direction ne peut modifier ou supprimer que des fiches de son périmètre ; il ne peut pas toucher à la trésorerie, aux étapes, ni déposer des SMS ou des RDV au nom d'un autre. Un appareil ne peut pas écraser l'état d'un appareil enregistré au nom d'un autre compte, et une photo déposée n'est jamais remplacée.
+
+Les SMS et l'agenda abonné de chaque personne viennent de son propre appareil ou d'un appareil de la direction (les seuls qui voient tous ses RDV).
+
+L'anti-doublon des commerciaux interroge le Pi, qui répond seulement « déjà suivi par … », sans montrer la fiche.
