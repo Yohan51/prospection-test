@@ -6,6 +6,8 @@
   sudo sublime-comptes desactiver <identifiant>  (téléphone perdu, départ…)
   sudo sublime-comptes activer <identifiant>
   sudo sublime-comptes admin <identifiant>       (autorise la copie automatique des sauvegardes sur son Mac)
+  sudo sublime-comptes relais <identifiant> <qui> (compte du téléphone relais SMS : il ne peut QUE lire les SMS à
+                                                  envoyer et les marquer envoyés ; <qui> = david, ou david,yohan, ou tous)
 
 Les codes ne sont jamais enregistrés en clair : seul leur hachage est gardé dans comptes.json.
 """
@@ -58,7 +60,8 @@ def main(a):
         if not cs:
             print('Aucun compte.')
         for c in cs:
-            print(f"{c['id']:<14} {c.get('nom', ''):<26} {c.get('role', ''):<11} {'actif' if c.get('actif', True) else 'DÉSACTIVÉ'}")
+            extra = ('  → SMS de ' + ('toute l’équipe' if c.get('pour') == 'tous' else ', '.join(c.get('pour') or []))) if c.get('role') == 'relais' else ''
+            print(f"{c['id']:<14} {c.get('nom', ''):<26} {c.get('role', ''):<11} {'actif' if c.get('actif', True) else 'DÉSACTIVÉ'}{extra}")
         return
     if a[0] == 'ajouter' and len(a) >= 4:
         i, nom, role = a[1].lower(), a[2], a[3].lower()
@@ -71,6 +74,30 @@ def main(a):
         cs.append({'id': i, 'nom': nom, 'role': role, 'email': a[4] if len(a) > 4 else '', 'code': demander_code(cs), 'actif': True})
         ecrire(d)
         print(f'Compte « {i} » créé ({nom}, {role}).')
+        return
+    if a[0] == 'relais' and len(a) == 3:
+        i, qui = a[1].lower(), a[2].lower()
+        if not re.match(r'^[a-z0-9_-]{2,30}$', i):
+            sys.exit('Identifiant : lettres minuscules, chiffres, - ou _ (ex. : relais-sms).')
+        pour = 'tous' if qui == 'tous' else [x.strip() for x in qui.split(',') if x.strip()]
+        if pour != 'tous':
+            inconnus = [x for x in pour if not trouve(x) or trouve(x).get('role') == 'relais']
+            if inconnus:
+                sys.exit('Personne(s) inconnue(s) : ' + ', '.join(inconnus))
+        c = trouve(i)
+        if c and c.get('role') != 'relais':
+            sys.exit(f'« {i} » est déjà le compte d’une personne : choisissez un autre identifiant (ex. : relais-sms).')
+        import secrets
+        code = '-'.join(secrets.token_hex(2) for _ in range(5))      # 20 caractères, facile à recopier
+        if c:
+            c.update({'pour': pour, 'code': hacher(code), 'actif': True})
+        else:
+            cs.append({'id': i, 'nom': 'Relais SMS', 'role': 'relais', 'pour': pour, 'code': hacher(code), 'actif': True})
+        ecrire(d)
+        print(f'Compte relais « {i} » prêt : il envoie les SMS de {"toute l’équipe" if pour == "tous" else ", ".join(pour)}.')
+        print(f'\n  Code à mettre dans MacroDroid (en-tête X-Code) :   {code}\n')
+        print('Ce code n’est affiché qu’une fois et ne donne accès à rien d’autre qu’aux SMS à envoyer.')
+        print(f'Pour le changer : relancez la même commande. Pour le couper : sudo sublime-comptes desactiver {i}')
         return
     if a[0] == 'admin' and len(a) == 2:
         c = trouve(a[1].lower())

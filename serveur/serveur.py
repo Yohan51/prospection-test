@@ -17,12 +17,14 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.15.0'
+VERSION = '1.16.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
 PORT = int(os.environ.get('SUBLIME_PORT', '8787'))
 ID_OK = re.compile(r'^[A-Za-z0-9_-]{1,80}$')
+# Seules adresses ouvertes à un compte « relais » (téléphone qui envoie les SMS) : rien d'autre, ni lecture ni écriture
+RELAIS_OK = re.compile(r'^/pf/sms/(md/(cle|tel/[A-Za-z0-9_-]{1,80}|texte/[A-Za-z0-9_-]{1,80})|envoye/[A-Za-z0-9_-]{1,80}|suivant|file)$')
 MAX_ETAT = 60 * 1024 * 1024
 MAX_PHOTO = 12 * 1024 * 1024
 ESPACES = {'pf': 'sublime-toit', 'carte': 'carte-prospection'}
@@ -158,8 +160,20 @@ def heures_ok(maintenant):
     return (8, 0) <= (h.hour, h.minute) <= (20, 30)
 
 
+def pour_sms(c):
+    """Pour qui ce compte envoie-t-il les SMS ? Un compte « relais » : les personnes listées (ou toute l'équipe) ;
+    sinon la personne elle-même."""
+    if c.get('role') == 'relais':
+        p = c.get('pour') or []
+        return None if p == 'tous' or 'tous' in p else set(p)
+    return {c['id']}
+
+
 def file_sms(pour):
-    """SMS à envoyer maintenant par cette personne, d'après l'état de plateforme le plus récent."""
+    """SMS à envoyer maintenant pour ces personnes (ensemble d'identifiants, ou None = toute l'équipe),
+    d'après l'état de plateforme le plus récent."""
+    if isinstance(pour, str):
+        pour = {pour}
     dossier = os.path.join(DATA, 'pf', 'etats')
     fichiers = [os.path.join(dossier, f) for f in os.listdir(dossier) if f.endswith('.json')]
     if not fichiers:
@@ -173,7 +187,7 @@ def file_sms(pour):
     if not heures_ok(maintenant):
         return []
     for it in items:
-        if not isinstance(it, dict) or it.get('pour') != pour or not ID_OK.match(str(it.get('k', ''))) or it['k'] in reg:
+        if not isinstance(it, dict) or (pour is not None and it.get('pour') not in pour) or not ID_OK.match(str(it.get('k', ''))) or it['k'] in reg:
             continue
         apres, rdv = date_iso(it.get('apres', '')), date_iso(it.get('rdv', ''))
         if not rdv or rdv <= maintenant + timedelta(hours=2 if it.get('requiert') else 1):
@@ -376,7 +390,7 @@ def type_fichier(b):
 
 
 def dossier_coffre(pid):
-    if not ID_OK.match(pid or '') or not any(c['id'] == pid for c in comptes()):
+    if not ID_OK.match(pid or '') or not any(c['id'] == pid and c.get('role') != 'relais' for c in comptes()):
         return None
     d = os.path.join(COFFRE, pid)
     os.makedirs(d, mode=0o700, exist_ok=True)
@@ -1021,6 +1035,9 @@ class Gestion(BaseHTTPRequestHandler):
             self.repondre(401, {'erreur': 'Code incorrect'})
             return None
         self.qui = c['id']
+        if c.get('role') == 'relais' and not RELAIS_OK.match(self.path.split('?')[0]):
+            self.repondre(403, {'erreur': 'Compte réservé au relais SMS'})
+            return None
         return c
 
     def lire_corps(self, maxi):
@@ -1125,7 +1142,7 @@ class Gestion(BaseHTTPRequestHandler):
                 if c.get('role') != 'direction':
                     return self.repondre(403, {'erreur': 'Réservé à la direction'})
                 res = {}
-                for x in comptes():
+                for x in [y for y in comptes() if y.get('role') != 'relais']:
                     idx = index_coffre(os.path.join(COFFRE, x['id']))
                     res[x['id']] = {'n': len(idx), 'nonLus': sum(1 for d in idx if not d.get('luLe')),
                                     'dernier': max((d.get('deposeLe', '') for d in idx), default='')}
@@ -1180,7 +1197,7 @@ class Gestion(BaseHTTPRequestHandler):
         if parts[:3] == ['pf', 'sms', 'md']:
             # Relais Android (MacroDroid) : réponses en texte brut, « RIEN » s'il n'y a rien à envoyer.
             # cle → clé du prochain SMS ; tel/<cle> et texte/<cle> → numéro et message de ce SMS (s'il est toujours à envoyer)
-            f = file_sms(c['id'])
+            f = file_sms(pour_sms(c))
             txt = 'text/plain; charset=utf-8'
             if parts[3:] == ['cle']:
                 return self.repondre(200, (f[0]['k'] if f else 'RIEN').encode('utf-8'), txt)
@@ -1189,10 +1206,10 @@ class Gestion(BaseHTTPRequestHandler):
                 return self.repondre(200, (x[parts[3]] if x else 'RIEN').encode('utf-8'), txt)
             return self.repondre(404, b'RIEN', txt)
         if parts == ['pf', 'sms', 'suivant']:
-            f = file_sms(c['id'])
+            f = file_sms(pour_sms(c))
             return self.repondre(200, f[0] if f else {'rien': True})
         if parts == ['pf', 'sms', 'file']:
-            return self.repondre(200, {'sms': file_sms(c['id']), 'heuresOk': heures_ok(datetime.now(timezone.utc))})
+            return self.repondre(200, {'sms': file_sms(pour_sms(c)), 'heuresOk': heures_ok(datetime.now(timezone.utc))})
         if parts == ['pf', 'sms', 'envoyes']:
             return self.repondre(200, {'envoyes': lire_registre()})
         if not parts or parts[0] not in ESPACES:
