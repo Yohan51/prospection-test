@@ -229,7 +229,7 @@ a{color:inherit;text-decoration:none;}
 .tc-t{font-weight:600;font-size:14px;cursor:pointer}.tc-s{font-size:12px;color:var(--gris,#6B7682);margin-top:2px}
 .ent-kanban .chip{white-space:normal;max-width:100%;line-height:1.3}
 .ent-depot{text-align:center;font-size:12px;padding:18px 8px;border:2px dashed var(--trait);border-radius:var(--r-s);line-height:1.5}
-@media (max-width:560px){.ent-kanban .kb-col[data-col="r1"]{display:none}}
+@media (max-width:560px){.ent-kanban .kb-col[data-col="r1"],.ent-kanban .kb-col[data-col="ss"]{display:none}}
 .ent-kanban .kb-next{text-align:center}
 .ent-kb-tel{display:flex;align-items:center;justify-content:center;width:38px;flex:0 0 38px;border:1px solid var(--trait-fort,#C9D2DB);border-radius:var(--r-s);text-decoration:none;font-size:15px;background:#fff}
 @media (min-width:561px){.kanban.ent-kanban{grid-template-columns:repeat(5,minmax(0,1fr))}}
@@ -6517,8 +6517,8 @@ function demanderNotifs(){
 let _entOnglet='traiter';
 VIEWS.entrants=function(){
   if(session.role!=='direction')return `<div class="empty"><b>Réservé à la direction</b></div>`;
-  const n={traiter:entATraiter().length,attribues:ENTRANTS.filter(e=>e.statut==='attribue').length,ecartes:ENTRANTS.filter(e=>e.statut==='ecarte').length};
-  const onglets=[['traiter',`Suivi des leads (${n.traiter})`],['attribues',`Attribués (${n.attribues})`],['ecartes',`Écartés (${n.ecartes})`],['stats','Statistiques']];
+  const n={traiter:entATraiter().length,attribues:ENTRANTS.filter(e=>e.statut==='attribue').length,ecartes:ENTRANTS.filter(e=>e.statut==='ecarte'&&!e.purge).length};
+  const onglets=[['traiter',`Suivi des leads (${n.traiter})`],['attribues',`Attribués (${n.attribues})`],['ecartes',`📁 Sans suite (${n.ecartes})`],['stats','Statistiques']];
   const notif='Notification' in window&&Notification.permission==='default';
   return `<div class="ag-barre" style="position:static">
       <div class="seg">${onglets.map(([k,t])=>`<button class="${_entOnglet===k?'on':''}" onclick="_entOnglet='${k}';go('entrants')">${t}</button>`).join('')}</div>
@@ -6652,16 +6652,16 @@ function colEntrant(e){
 function htmlEntKanban(){
   const depuis=new Date(Date.now()-ENT_RECENT*864e5).toISOString(),maint=Date.now();
   /* un lead dont le R1 est positionné quitte le tableau (il est chez le commercial ; historique dans « Attribués ») */
-  const visibles=ENTRANTS.filter(e=>e.statut==='a_traiter'||(e.statut==='ecarte'&&String(e.ecarteLe)>=depuis));
+  const visibles=ENTRANTS.filter(e=>e.statut==='a_traiter');   /* sans suite : rangés dans le dossier « Sans suite » */
   const qRap=e=>e.rappel?+new Date(e.rappel.date+'T'+(e.rappel.heure||'09:00')):0;
   const tri={appeler:(a,b)=>String(a.recu).localeCompare(String(b.recu)),nrp:(a,b)=>String(a.recu).localeCompare(String(b.recu)),
     rappel:(a,b)=>qRap(a)-qRap(b),r1:(a,b)=>String(b.attribueLe).localeCompare(String(a.attribueLe)),ss:(a,b)=>String(b.ecarteLe).localeCompare(String(a.ecarteLe))};
-  return `<p class="muted" style="font-size:12.5px;margin:0 0 10px">Glissez une carte d’une colonne à l’autre, ou touchez-la pour l’ouvrir. Les R1 positionnés sont dans l’onglet « Attribués » ; « Sans suite » montre les ${ENT_RECENT} derniers jours.</p>
+  return `<p class="muted" style="font-size:12.5px;margin:0 0 10px">Glissez une carte d’une colonne à l’autre, ou touchez-la pour l’ouvrir. Les R1 positionnés sont dans l’onglet « Attribués », les leads sans suite dans le dossier « Sans suite ».</p>
   <div class="kanban ent-kanban">${ENT_COLS.map(c=>{
     const L=visibles.filter(e=>colEntrant(e)===c.k).sort(tri[c.k]);
     return `<div class="kb-col${L.length?'':' vide'}" data-col="${c.k}" ondragover="kbDragOver(event,this)" ondragleave="this.classList.remove('dragover')" ondrop="entDrop(event,this)">
-      <div class="kb-col-hd"><span class="tag" style="background:${c.col}"></span><b>${c.k==='r1'?'Positionner R1':c.label}</b>${c.k==='r1'?'':`<span class="ct">${L.length}</span>`}</div>
-      <div class="kb-col-bd">${c.k==='r1'?'<div class="muted ent-depot">Glissez une carte ici pour positionner son R1.<br>Le lead part alors chez le commercial.</div>':L.map(e=>entCarteKb(e,c.k,maint)).join('')||'<div class="muted" style="text-align:center;padding:14px 0">—</div>'}</div>
+      <div class="kb-col-hd"><span class="tag" style="background:${c.col}"></span><b>${c.k==='r1'?'Positionner R1':c.label}</b>${c.k==='r1'||c.k==='ss'?'':`<span class="ct">${L.length}</span>`}</div>
+      <div class="kb-col-bd">${c.k==='r1'?'<div class="muted ent-depot">Glissez une carte ici pour positionner son R1.<br>Le lead part alors chez le commercial.</div>':c.k==='ss'?'<div class="muted ent-depot">Glissez une carte ici pour la classer sans suite.<br>Elle est rangée dans le dossier « Sans suite ».</div>':L.map(e=>entCarteKb(e,c.k,maint)).join('')||'<div class="muted" style="text-align:center;padding:14px 0">—</div>'}</div>
     </div>`;}).join('')}</div>`;
 }
 function entCarteKb(e,col,maint){
@@ -6768,7 +6768,7 @@ function entSansSuite(id,motif){
   Object.assign(e,{statut:'ecarte',motif:[motif,prec.trim()].filter(Boolean).join(' – '),ecarteLe:new Date().toISOString(),ecartePar:session.id});
   entPremierContact(e);finirTacheRappel(e);
   logAct('Lead entrant sans suite ('+motif+')',e.nom);closeModal();
-  entMaj(e,'Classé sans suite : '+motif.toLowerCase()+'.','🗂️');
+  entMaj(e,'Rangé dans le dossier « Sans suite » ('+motif.toLowerCase()+').','📁');
 }
 /* R1 positionné : fiche prospect + RDV R1 chez le commercial choisi */
 function openEntR1(id){
@@ -6834,13 +6834,32 @@ function htmlEntAttribues(){
     return `<tr ${l?`onclick="openLeadDetail(${l.id})" style="cursor:pointer"`:''}><td><div class="t-main">${esc(e.nom)}</div><div class="t-sub">reçu le ${fmtDateTime(e.recu)}</div></td><td>${esc(srcLabel(e.source))}</td>
       <td>${esc(m?m.name:'—')}<div class="t-sub">${e.attribueLe?fmtDateTime(e.attribueLe):''}</div></td><td><span class="chip ${d.cls}">${esc(fait?d.txt:'⏱ '+d.txt)}</span></td></tr>`;}).join('')}</tbody></table></div></div>`;
 }
+let _ssPurgeJours=30;
 function htmlEntEcartes(){
-  const L=ENTRANTS.filter(e=>e.statut==='ecarte').sort((a,b)=>String(b.ecarteLe).localeCompare(String(a.ecarteLe))).slice(0,100);
-  if(!L.length)return emptyMini('Aucun lead écarté.');
-  return `<div class="card"><div class="card-bd flush"><table class="tbl"><thead><tr><th>Lead</th><th>Source</th><th>Motif</th><th></th></tr></thead><tbody>${L.map(e=>`<tr>
-    <td><div class="t-main">${esc(e.nom)}</div><div class="t-sub">reçu le ${fmtDateTime(e.recu)}</div></td><td>${esc(srcLabel(e.source))}</td>
+  const tous=ENTRANTS.filter(e=>e.statut==='ecarte'&&!e.purge),L=tous.slice().sort((a,b)=>String(b.ecarteLe).localeCompare(String(a.ecarteLe)));
+  const vieux=j=>tous.filter(e=>String(e.ecarteLe||e.recu)<new Date(Date.now()-j*864e5).toISOString()).length;
+  const barre=`<div class="card" style="margin-bottom:12px"><div class="card-bd flex" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div style="font-size:13px">📁 <b>Dossier « Sans suite »</b> : ${tous.length} lead${tous.length>1?'s':''} conservé${tous.length>1?'s':''}, à purger régulièrement.<div class="t-sub">La purge efface les coordonnées et le message ; seuls la source, la date et le motif restent pour les statistiques.</div></div>
+    <div class="flex gap" style="align-items:center;flex-wrap:wrap"><select class="ag-sel" onchange="_ssPurgeJours=+this.value;go('entrants')">${[[30,'de plus de 30 jours'],[90,'de plus de 3 mois'],[0,'tous']].map(([k,t])=>`<option value="${k}" ${_ssPurgeJours===k?'selected':''}>${t} (${k?vieux(k):tous.length})</option>`).join('')}</select>
+      <button class="btn btn-danger btn-sm" ${(_ssPurgeJours?vieux(_ssPurgeJours):tous.length)?'':'disabled'} onclick="purgerSansSuite()">Purger</button></div></div></div>`;
+  if(!L.length)return barre+emptyMini('Le dossier « Sans suite » est vide.');
+  return barre+`<div class="card"><div class="card-bd flush"><table class="tbl"><thead><tr><th>Lead</th><th>Source</th><th>Motif</th><th></th></tr></thead><tbody>${L.map(e=>`<tr>
+    <td><div class="t-main" style="cursor:pointer" onclick="openEntCarte(${e.id})">${esc(e.nom)}</div><div class="t-sub">${esc([e.tel,e.ville].filter(Boolean).join(' · '))} · reçu le ${fmtDateTime(e.recu)}</div></td><td>${esc(srcLabel(e.source))}</td>
     <td>${esc(e.motif||'')}<div class="t-sub">${e.ecarteLe?fmtDateTime(e.ecarteLe):''}</div></td>
-    <td class="right"><button class="btn btn-outline btn-sm" onclick="retablirEntrant(${e.id})">Remettre à traiter</button></td></tr>`).join('')}</tbody></table></div></div>`;
+    <td class="right"><button class="btn btn-outline btn-sm" onclick="retablirEntrant(${e.id})">↩ Remettre à appeler</button></td></tr>`).join('')}</tbody></table></div></div>`;
+}
+function purgerSansSuite(){
+  const lim=new Date(Date.now()-_ssPurgeJours*864e5).toISOString();
+  const L=ENTRANTS.filter(e=>e.statut==='ecarte'&&!e.purge&&(!_ssPurgeJours||String(e.ecarteLe||e.recu)<lim));
+  if(!L.length)return;
+  confirmModal('Purger le dossier « Sans suite »',`${L.length} lead${L.length>1?'s':''} ${_ssPurgeJours?`classé${L.length>1?'s':''} sans suite il y a plus de ${_ssPurgeJours} jours `:''}: nom, téléphone, e-mail, adresse et message seront effacés définitivement. Cette action ne peut pas être annulée.`,()=>{
+    for(const e of L){
+      for(const k of ['nom','prenom','nomF','civ','tel','email','adresse','cp','ville','lat','lng','message','sujet','rappel','tentatives'])delete e[k];
+      e.nom='Lead purgé';e.purge=new Date().toISOString();
+    }
+    logAct(`Purge du dossier « Sans suite » (${L.length})`,'');saveStore();majPastilles();toast(`${L.length} lead${L.length>1?'s':''} purgé${L.length>1?'s':''}.`,'🗑️');go('entrants');
+    if(synchroActive())synchroniser();
+  },'Purger définitivement',true);
 }
 let _entPeriode=90;
 function htmlStatsEntrants(){
