@@ -233,6 +233,8 @@ a{color:inherit;text-decoration:none;}
 .ent-kanban .kb-next{text-align:center}
 .ent-kb-tel{display:flex;align-items:center;justify-content:center;width:38px;flex:0 0 38px;border:1px solid var(--trait-fort,#C9D2DB);border-radius:var(--r-s);text-decoration:none;font-size:15px;background:#fff}
 @media (min-width:561px){.kanban.ent-kanban{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.cf-zone{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:22px 14px;border:2px dashed var(--trait-fort,#C9D2DB);border-radius:var(--r);cursor:pointer;background:#FAFCFE}
+.cf-zone.sur,.cf-zone:hover{border-color:var(--vert);background:#F2F8EE}
 .ent-tete{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
 .ent-nom{font:700 17px/1.25 'Plus Jakarta Sans',sans-serif;color:var(--marine);cursor:pointer}
 .ent-tel{font:700 16px/1 'Plus Jakarta Sans',sans-serif;color:#fff;background:var(--vert);border-radius:999px;padding:10px 16px;text-decoration:none;white-space:nowrap}
@@ -852,6 +854,7 @@ const NAV={
     {cat:'Administration'},
     {id:'equipe',    label:'Équipe'},
     {id:'rh',        label:'Suivi RH'},
+    {id:'coffre',    label:'Coffre-fort'},
     {id:'reglages',  label:'Réglages'},
   ],
   commercial:[
@@ -862,6 +865,7 @@ const NAV={
     {id:'agenda',    label:'Mon agenda'},
     {id:'taches',    label:'Mes tâches'},
     {id:'mes-entretiens',label:'Mes entretiens'},
+    {id:'coffre',    label:'Mon coffre-fort'},
   ],
   technique:[
     {cat:'Chantiers'},
@@ -870,6 +874,7 @@ const NAV={
     {id:'planning',  label:'Planning'},
     {id:'taches',    label:'Mes tâches'},
     {id:'mes-entretiens',label:'Mes entretiens'},
+    {id:'coffre',    label:'Mon coffre-fort'},
     {id:'equipe',    label:'Équipe'},
   ],
   operateur:[
@@ -877,6 +882,7 @@ const NAV={
     {id:'mes-chantiers',label:'Mes chantiers'},
     {id:'mon-planning', label:'Mon planning'},
     {id:'mes-entretiens',label:'Mes entretiens'},
+    {id:'coffre',    label:'Mon coffre-fort'},
   ],
 };
 
@@ -897,6 +903,7 @@ const SVG={
   report:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',
   photo:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>',
   camera:'<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  coffre:'<rect x="3" y="4" width="18" height="15" rx="2"/><circle cx="12" cy="11.5" r="3"/><path d="M12 8.5v-1M12 15.5v1M6 19v2M18 19v2"/>',
   'mes-entretiens':'<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M7.5 17.5c.8-2 2.5-3 4.5-3s3.7 1 4.5 3"/>',
   rh:'<rect x="4" y="3" width="16" height="18" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M7.5 17.5c.8-2 2.5-3 4.5-3s3.7 1 4.5 3"/>',
   equipe:'<path d="M17 21v-2a4 4 0 0 0-3-3.87M9 21v-2a4 4 0 0 1 3-3.87"/><circle cx="9" cy="7" r="3.2"/><circle cx="16" cy="8" r="2.6"/>',
@@ -1578,7 +1585,7 @@ function synchroniser(manuel){
       }
       SYNC.dernier=new Date().toISOString();SYNC.erreur='';garderSync();
       if(recus||_aRafraichir)rafraichirVue();else majBoutonSauvegarde();
-      majPastilles();alerterNouveaux();if(session&&session.role==='direction')importerLeadsMail();
+      majPastilles();alerterNouveaux();if(session&&session.role==='direction')importerLeadsMail();verifierCoffre();
       if(manuel)toast(recus?`Synchronisé : ${recus} changement(s) reçu(s)`:'Synchronisé, tout est à jour','🔄');
       return true;
     }catch(e){
@@ -6421,6 +6428,122 @@ function rhImprimer(){
   w.document.open();w.document.write(html);w.document.close();
 }
 
+/* ═══════════ COFFRE-FORT NUMÉRIQUE ═══════════
+   Documents personnels (fiches de paie, contrats, attestations) stockés sur le Pi, jamais synchronisés.
+   La direction dépose ; chacun ne voit que son coffre. */
+const TYPES_DOC={paie:'Fiche de paie',contrat:'Contrat / avenant',attestation:'Attestation',autre:'Autre document'};
+let COFFRE={pour:null,docs:null,resume:null,erreur:'',nonLus:0,_verif:0,charge:false};
+const moisLong=p=>p?new Date(p+'-15T12:00').toLocaleDateString('fr-FR',{month:'long',year:'numeric'}):'';
+function libelleDoc(d){return d.type==='paie'&&d.periode?`Fiche de paie – ${moisLong(d.periode)}`:(TYPES_DOC[d.type]||'Document')+(d.periode?' – '+moisLong(d.periode):'');}
+const tailleTxt=n=>n>=1048576?(n/1048576).toFixed(1).replace('.',',')+' Mo':Math.max(1,Math.round(n/1024))+' Ko';
+async function verifierCoffre(forcer){
+  if(!session||!synchroActive()||(!forcer&&Date.now()-COFFRE._verif<5*60000))return;
+  COFFRE._verif=Date.now();
+  try{const d=await (await appelServeur('/pf/coffre')).json();const n=(d.documents||[]).filter(x=>!x.luLe).length;
+    if(n>COFFRE.nonLus&&COFFRE.nonLus!==null&&COFFRE._dejaVu)toast(`🔒 Nouveau document dans votre coffre-fort.`,'📄');
+    COFFRE.nonLus=n;COFFRE._dejaVu=true;majPastilles();}catch(e){}
+}
+VIEWS.coffre=function(){
+  if(!synchroActive())return `<div class="empty"><div class="em-ic">${icon('coffre',40)}</div><b>Coffre-fort indisponible hors connexion</b><p>Les documents sont conservés sur le serveur de l’entreprise. Connectez-vous au réseau (Tailscale) pour les consulter.</p></div>`;
+  const dir=session.role==='direction';
+  if(dir&&!COFFRE.pour)return htmlCoffresEquipe();
+  const pid=dir?COFFRE.pour:session.id,m=teamMember(pid);
+  if(!COFFRE.charge)return `<div class="empty"><b>Ouverture du coffre…</b></div>`;
+  if(COFFRE.erreur)return `<div class="empty"><b>Coffre inaccessible</b><p>${esc(COFFRE.erreur)}</p></div>`;
+  const D=COFFRE.docs||[],parAn=new Map();
+  for(const d of D){const a=(d.periode||d.deposeLe||'').slice(0,4)||'—';if(!parAn.has(a))parAn.set(a,[]);parAn.get(a).push(d);}
+  const moi=pid===session.id;
+  return `${dir?`<div class="toolbar"><button class="btn btn-ghost btn-sm" onclick="COFFRE.pour=null;go('coffre')">← Tous les coffres</button>
+      <div style="margin-left:auto" class="flex gap"><b style="align-self:center">${esc(m?m.name:pid)}</b></div></div>`:''}
+    ${dir?htmlDepotCoffre(pid):''}
+    ${D.length?[...parAn.entries()].map(([an,L])=>`<div class="card" style="margin-bottom:12px"><div class="card-hd"><div><h3>${esc(an)}</h3><div class="sub">${L.length} document${L.length>1?'s':''}</div></div></div>
+      <div class="card-bd flush"><table class="tbl"><tbody>${L.map(d=>`<tr>
+        <td style="width:34px;font-size:20px">${d.mime==='application/pdf'?'📄':'🖼️'}</td>
+        <td><div class="t-main" style="cursor:pointer" onclick="ouvrirDoc('${pid}','${d.id}')">${esc(libelleDoc(d))} ${moi&&!d.luLe?'<span class="chip chip-vert" style="font-size:10px">Nouveau</span>':''}</div>
+          <div class="t-sub">${esc(d.nom)} · ${tailleTxt(d.taille)} · déposé le ${fmtDateTime(d.deposeLe)}${dir&&!moi?(d.luLe?` · <span style="color:var(--vert)">consulté le ${fmtDateTime(d.luLe)}</span>`:' · pas encore consulté'):''}</div></td>
+        <td class="right nowrap"><button class="btn btn-outline btn-sm" onclick="ouvrirDoc('${pid}','${d.id}')">Ouvrir</button>
+          <button class="btn btn-ghost btn-sm" onclick="ouvrirDoc('${pid}','${d.id}',true)" title="Télécharger">⬇</button>
+          ${dir?`<button class="btn btn-ghost btn-sm" style="color:var(--rouge)" onclick="supprimerDoc('${pid}','${d.id}')" title="Supprimer">✕</button>`:''}</td></tr>`).join('')}</tbody></table></div></div>`).join('')
+      :`<div class="empty"><div class="em-ic">${icon('coffre',40)}</div><b>${moi?'Votre coffre-fort est vide':'Aucun document pour l’instant'}</b><p>${moi?'Vos fiches de paie et documents personnels déposés par la direction apparaîtront ici.':'Déposez ci-dessus les fiches de paie de cette personne.'}</p></div>`}
+    <p class="muted" style="font-size:12px;margin-top:8px">🔒 Documents conservés sur le serveur de l’entreprise. ${moi?'Visibles par vous et par la direction uniquement.':'Visibles par cette personne et par la direction uniquement.'}</p>`;
+};
+VIEW_AFTER.coffre=function(){
+  const dir=session.role==='direction';
+  if(!synchroActive())return;
+  if(dir&&!COFFRE.pour){if(!COFFRE.resume)appelServeur('/pf/coffre?resume=1').then(r=>r.json()).then(d=>{COFFRE.resume=d;}).catch(e=>{COFFRE.resume={};COFFRE.erreur=e.message;}).finally(()=>{if(currentView()==='coffre')go('coffre');});return;}
+  if(COFFRE.charge)return;
+  const pid=dir?COFFRE.pour:session.id;
+  appelServeur('/pf/coffre'+(dir?'?pour='+encodeURIComponent(pid):'')).then(r=>r.json()).then(d=>{COFFRE.docs=d.documents||[];COFFRE.erreur='';if(!dir)COFFRE.nonLus=COFFRE.docs.filter(x=>!x.luLe).length;})
+    .catch(e=>{COFFRE.docs=[];COFFRE.erreur=e.message;}).finally(()=>{COFFRE.charge=true;if(currentView()==='coffre'){go('coffre');}COFFRE.charge=false;majPastilles();});
+};
+function htmlCoffresEquipe(){
+  const R=COFFRE.resume;
+  if(!R)return `<div class="empty"><b>Chargement des coffres…</b></div>`;
+  return `<p class="muted" style="font-size:13px;margin:0 0 12px">Choisissez une personne pour déposer ses fiches de paie ou consulter son coffre.</p>
+    <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">${TEAM.map(m=>{const x=R[m.id]||{n:0,nonLus:0,dernier:''};
+      return `<div class="card" style="cursor:pointer" onclick="COFFRE.pour='${m.id}';COFFRE.docs=null;go('coffre')"><div class="card-bd">
+        <div class="flex gap" style="align-items:center"><span class="av" style="width:36px;height:36px;border-radius:50%;background:var(--marine);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px">${esc(initials(m.name))}</span>
+          <div style="min-width:0"><div class="t-main">${esc(m.name)}</div><div class="t-sub">${esc(roleInfo(m.role).label)}</div></div></div>
+        <div class="t-sub" style="margin-top:10px">${x.n?`${x.n} document${x.n>1?'s':''}${x.dernier?' · dernier dépôt le '+fmtDate(x.dernier.slice(0,10)):''}`:'Coffre vide'}${x.nonLus?` · <b>${x.nonLus} non consulté${x.nonLus>1?'s':''}</b>`:''}</div>
+      </div></div>`;}).join('')}</div>`;
+}
+function htmlDepotCoffre(pid){
+  const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-1);const moisPrec=d.toISOString().slice(0,7);
+  return `<div class="card" style="margin-bottom:14px"><div class="card-bd">
+    <div class="form-row">
+      <div class="field"><label>Type de document</label><select id="cf-type" onchange="document.getElementById('cf-per-box').style.display=this.value==='paie'||this.value==='attestation'?'':'none'">${Object.entries(TYPES_DOC).map(([k,v])=>`<option value="${k}">${v}</option>`).join('')}</select></div>
+      <div class="field" id="cf-per-box"><label>Mois concerné</label><input type="month" id="cf-periode" value="${moisPrec}"></div>
+    </div>
+    <label class="cf-zone" ondragover="event.preventDefault();this.classList.add('sur')" ondragleave="this.classList.remove('sur')" ondrop="event.preventDefault();this.classList.remove('sur');deposerDocs('${pid}',event.dataTransfer.files)">
+      <input type="file" accept="application/pdf,image/jpeg,image/png" multiple style="display:none" onchange="deposerDocs('${pid}',this.files);this.value=''">
+      <span style="font-size:26px">📥</span><b>Déposer des documents</b><span class="t-sub">Glissez les PDF ici ou cliquez pour les choisir (PDF, JPEG, PNG · 15 Mo max). Plusieurs fichiers à la fois : le mois est lu dans le nom du fichier quand il y figure.</span>
+    </label></div></div>`;
+}
+function periodeDuNom(nom){
+  const n=nom.toLowerCase(),M=['janvier','fevrier','mars','avril','mai','juin','juillet','aout','septembre','octobre','novembre','decembre'];
+  let m=n.match(/(20\d\d)[-_. ]?(0[1-9]|1[0-2])(?!\d)/);if(m)return m[1]+'-'+m[2];
+  m=n.match(/(?<!\d)(0[1-9]|1[0-2])[-_. ](20\d\d)/);if(m)return m[2]+'-'+m[1];
+  const sa=n.normalize('NFD').replace(/[̀-ͯ]/g,'');
+  for(let i=0;i<12;i++){const r=sa.match(new RegExp(M[i]+'[-_ .]?(20\\d\\d)'));if(r)return r[1]+'-'+String(i+1).padStart(2,'0');}
+  return '';
+}
+async function deposerDocs(pid,files){
+  const L=[...(files||[])];if(!L.length)return;
+  const typ=val('cf-type')||'paie',perDef=val('cf-periode');
+  let ok=0;const err=[];
+  for(const f of L){
+    if(f.size>15*1048576){err.push(f.name+' : trop lourd');continue;}
+    const periode=(typ==='paie'||typ==='attestation')?(L.length>1&&periodeDuNom(f.name)||perDef):'';
+    toast(`Dépôt de « ${f.name} »…`,'⏳');
+    try{await appelServeur(`/pf/coffre/${encodeURIComponent(pid)}?type=${typ}&periode=${periode}&nom=${encodeURIComponent(f.name)}`,{method:'PUT',body:f,headers:{'Content-Type':'application/octet-stream'},delai:60000});ok++;}
+    catch(e){err.push(f.name+' : '+e.message);}
+  }
+  const m=teamMember(pid);
+  if(ok)logAct(`${ok} document${ok>1?'s':''} déposé${ok>1?'s':''} dans le coffre`,m?m.name:pid);
+  toast(err.length?`${ok} déposé${ok>1?'s':''}, ${err.length} refusé${err.length>1?'s':''} : ${err[0]}`:`${ok} document${ok>1?'s':''} déposé${ok>1?'s':''} dans le coffre de ${m?m.name.split(' ')[0]:''}.`,err.length?'⚠️':'🔒');
+  COFFRE.resume=null;go('coffre');
+}
+async function ouvrirDoc(pid,id,telecharger){
+  const D=COFFRE.docs||[],d=D.find(x=>x.id===id);if(!d)return;
+  const fen=!telecharger&&!/iPhone|iPad|Android/i.test(navigator.userAgent)?window.open('','_blank'):null;
+  try{
+    const b=await (await appelServeur(`/pf/coffre/${encodeURIComponent(pid)}/${id}`,{delai:60000})).blob();
+    const url=URL.createObjectURL(new Blob([b],{type:d.mime}));
+    const nomFichier=(libelleDoc(d)+'.'+(d.mime==='application/pdf'?'pdf':d.mime==='image/png'?'png':'jpg')).replace(/[\\/:*?"<>|]/g,'-');
+    if(fen){fen.location=url;}
+    else{const a=document.createElement('a');a.href=url;if(telecharger)a.download=nomFichier;else a.target='_blank';document.body.appendChild(a);a.click();a.remove();}
+    setTimeout(()=>URL.revokeObjectURL(url),120000);
+    if(pid===session.id&&!d.luLe){d.luLe=new Date().toISOString();COFFRE.nonLus=Math.max(0,(COFFRE.nonLus||0)-1);majPastilles();if(currentView()==='coffre')setTimeout(()=>go('coffre'),400);}
+  }catch(e){if(fen)fen.close();toast('Ouverture impossible : '+e.message,'⚠️');}
+}
+function supprimerDoc(pid,id){
+  const d=(COFFRE.docs||[]).find(x=>x.id===id);if(!d)return;
+  confirmModal('Supprimer le document',`« ${libelleDoc(d)} » (${d.nom}) sera supprimé définitivement du coffre.`,async()=>{
+    try{await appelServeur(`/pf/coffre/${encodeURIComponent(pid)}/${id}`,{method:'DELETE'});toast('Document supprimé.','🗑️');}catch(e){toast(e.message,'⚠️');}
+    COFFRE.resume=null;go('coffre');
+  },'Supprimer',true);
+}
+
 /* ── Côté salarié : ses entretiens finalisés, en lecture (servis par le Pi, jamais synchronisés) ── */
 let MES_ENT={charge:false,liste:[],erreur:''};
 VIEWS['mes-entretiens']=function(){
@@ -6492,6 +6615,7 @@ function majPastilles(){
   if(session.role==='direction')set('entrants',entATraiter().length);
   set('dashboard',leadsArappeler().length);
   set('taches',tachesDues().length);
+  set('coffre',COFFRE.nonLus||0);
 }
 function connuAilleurs(e){
   const t=String(e.tel||'').replace(/\D/g,'').slice(-9),m=String(e.email||'').trim().toLowerCase();

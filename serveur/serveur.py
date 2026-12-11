@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.14.0'
+VERSION = '1.15.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -354,6 +354,44 @@ def fusion_rh(a, b):
                 m[r['id']] = r
         out[col] = sorted(m.values(), key=lambda r: str(r.get('id')))
     return out
+
+
+# ── Coffre-fort numérique (fiches de paie, contrats…) ─────
+# Un dossier par personne : coffre/<id>/ (droits 700) avec les fichiers (600) et index.json.
+# La direction dépose et supprime ; chaque personne ne lit que son propre coffre. Rien ne passe par la synchro.
+COFFRE = os.path.join(DATA, 'coffre')
+TYPES_DOC = ('paie', 'contrat', 'attestation', 'autre')
+MAX_DOC = 15 * 1024 * 1024
+_verrou_coffre = threading.Lock()
+
+
+def type_fichier(b):
+    if b[:4] == b'%PDF':
+        return 'application/pdf', 'pdf'
+    if b[:3] == b'\xff\xd8\xff':
+        return 'image/jpeg', 'jpg'
+    if b[:8] == b'\x89PNG\r\n\x1a\n':
+        return 'image/png', 'png'
+    return None, None
+
+
+def dossier_coffre(pid):
+    if not ID_OK.match(pid or '') or not any(c['id'] == pid for c in comptes()):
+        return None
+    d = os.path.join(COFFRE, pid)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    os.chmod(COFFRE, 0o700)
+    return d
+
+
+def index_coffre(d):
+    return lire_json(os.path.join(d, 'index.json'), [])
+
+
+def ecrire_index(d, idx):
+    f = os.path.join(d, 'index.json')
+    ecrire(f, json.dumps(idx, ensure_ascii=False).encode('utf-8'))
+    os.chmod(f, 0o600)
 
 
 # ── Leads entrants reçus par e-mail (IMAP) ───────────────
@@ -1082,6 +1120,46 @@ class Gestion(BaseHTTPRequestHandler):
                 return self.repondre(403, {'erreur': 'Réservé à la direction'})
             with _verrou_rh:
                 return self.repondre(200, lire_rh())
+        if parts == ['pf', 'coffre']:
+            if params.get('resume') == '1':
+                if c.get('role') != 'direction':
+                    return self.repondre(403, {'erreur': 'Réservé à la direction'})
+                res = {}
+                for x in comptes():
+                    idx = index_coffre(os.path.join(COFFRE, x['id']))
+                    res[x['id']] = {'n': len(idx), 'nonLus': sum(1 for d in idx if not d.get('luLe')),
+                                    'dernier': max((d.get('deposeLe', '') for d in idx), default='')}
+                return self.repondre(200, res)
+            pid = params.get('pour') or c['id']
+            if pid != c['id'] and c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Ce coffre ne vous appartient pas'})
+            d = dossier_coffre(pid)
+            if not d:
+                return self.repondre(404, {'erreur': 'Personne inconnue'})
+            with _verrou_coffre:
+                idx = index_coffre(d)
+            return self.repondre(200, {'documents': sorted(idx, key=lambda x: (x.get('periode', ''), x.get('deposeLe', '')), reverse=True)})
+        if len(parts) == 4 and parts[:2] == ['pf', 'coffre'] and ID_OK.match(parts[3]):
+            pid = parts[2]
+            if pid != c['id'] and c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Ce coffre ne vous appartient pas'})
+            d = dossier_coffre(pid)
+            if not d:
+                return self.repondre(404, {'erreur': 'Personne inconnue'})
+            with _verrou_coffre:
+                idx = index_coffre(d)
+                doc = next((x for x in idx if x['id'] == parts[3]), None)
+                if not doc:
+                    return self.repondre(404, {'erreur': 'Document introuvable'})
+                if pid == c['id'] and not doc.get('luLe'):
+                    doc['luLe'] = datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z')
+                    ecrire_index(d, idx)
+            try:
+                with open(os.path.join(d, doc['fichier']), 'rb') as f:
+                    contenu = f.read()
+            except OSError:
+                return self.repondre(404, {'erreur': 'Fichier manquant'})
+            return self.repondre(200, contenu, doc.get('mime', 'application/octet-stream'))
         if parts == ['pf', 'rh', 'moi']:
             # Chaque salarié : ses propres entretiens, finalisés seulement (jamais les brouillons ni ceux des autres)
             with _verrou_rh:
@@ -1195,6 +1273,35 @@ class Gestion(BaseHTTPRequestHandler):
                 self.rfile.read(n)
             noter_envoye(parts[3], c['id'])
             return self.repondre(200, {'ok': True})
+        if len(parts) == 3 and parts[:2] == ['pf', 'coffre']:
+            if c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Seule la direction dépose des documents'})
+            d = dossier_coffre(parts[2])
+            if not d:
+                return self.repondre(404, {'erreur': 'Personne inconnue'})
+            corps = self.lire_corps(MAX_DOC)
+            if corps is None:
+                return
+            mime, ext = type_fichier(corps)
+            if not mime:
+                return self.repondre(415, {'erreur': 'Format refusé : PDF, JPEG ou PNG uniquement'})
+            q = {k: urllib.parse.unquote_plus(v) for k, v in self.decouper()[1].items()}
+            typ = q.get('type') if q.get('type') in TYPES_DOC else 'autre'
+            periode = q.get('periode', '') if re.match(r'^\d{4}-\d{2}$', q.get('periode', '')) else ''
+            nom = re.sub(r'[\x00-\x1f/\\]', '', q.get('nom', ''))[:120] or 'Document.' + ext
+            did = hashlib.sha1(corps).hexdigest()[:20]
+            with _verrou_coffre:
+                idx = index_coffre(d)
+                if any(x['id'] == did for x in idx):
+                    return self.repondre(409, {'erreur': 'Ce document est déjà dans le coffre'})
+                fichier = did + '.' + ext
+                ecrire(os.path.join(d, fichier), corps)
+                os.chmod(os.path.join(d, fichier), 0o600)
+                doc = {'id': did, 'fichier': fichier, 'nom': nom, 'type': typ, 'periode': periode, 'mime': mime, 'taille': len(corps),
+                       'deposeLe': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'), 'par': c['id']}
+                idx.append(doc)
+                ecrire_index(d, idx)
+            return self.repondre(200, doc)
         if parts[:2] == ['pf', 'leads'] and len(parts) == 3 and parts[2] in ('config', 'verifier'):
             if c.get('role') != 'direction':
                 return self.repondre(403, {'erreur': 'Réservé à la direction'})
@@ -1343,6 +1450,23 @@ class Gestion(BaseHTTPRequestHandler):
         if not c:
             return
         parts, params = self.decouper()
+        if len(parts) == 4 and parts[:2] == ['pf', 'coffre'] and ID_OK.match(parts[3]):
+            if c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Réservé à la direction'})
+            d = dossier_coffre(parts[2])
+            if not d:
+                return self.repondre(404, {'erreur': 'Personne inconnue'})
+            with _verrou_coffre:
+                idx = index_coffre(d)
+                doc = next((x for x in idx if x['id'] == parts[3]), None)
+                if not doc:
+                    return self.repondre(404, {'erreur': 'Document introuvable'})
+                try:
+                    os.remove(os.path.join(d, doc['fichier']))
+                except OSError:
+                    pass
+                ecrire_index(d, [x for x in idx if x['id'] != parts[3]])
+            return self.repondre(200, {'ok': True})
         if len(parts) == 3 and parts[0] in ESPACES and parts[1:] == ['etats', 'anciens']:
             if c.get('role') != 'direction' and parts[0] == 'pf':
                 return self.repondre(403, {'erreur': 'Réservé à la direction'})
