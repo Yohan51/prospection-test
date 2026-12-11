@@ -1176,6 +1176,8 @@ let _demoRolesMigrated=false;
 function suivreEtapes(){
   for(const l of LEADS){
     if(l._etapeVue===l.stage)continue;
+    if(stage(l.stage).lost&&!(l._etapeVue&&stage(l._etapeVue).lost)){l.perduLe=new Date().toISOString();if(l._etapeVue)l.etapeAvantPerte=l._etapeVue;}
+    else if(!stage(l.stage).lost){delete l.perduLe;}
     l.etapeDepuis=l._etapeVue===undefined&&l.stage==='devis'&&l.devisDate?l.devisDate:(l._etapeVue===undefined?(l.createdAt||todayISO()):todayISO());
     l._etapeVue=l.stage;
   }
@@ -1704,10 +1706,10 @@ function majOngletsProspects(viewId){
 function go(viewId){
   if(viewId==='prospects')viewId=vueProspects();
   _currentView=viewId;
-  const navId=VUES_PROSPECTS.some(x=>x[0]===viewId)?'prospects':viewId;
+  const navId=VUES_PROSPECTS.some(x=>x[0]===viewId)||viewId==='sans-suite'?'prospects':viewId;
   document.querySelectorAll('.sb-item').forEach(el=>el.classList.toggle('active',el.dataset.view===navId));
   const nav=NAV[session.role].find(x=>x.id===navId);
-  document.getElementById('tb-title').textContent=nav?nav.label:'';
+  document.getElementById('tb-title').textContent=viewId==='sans-suite'?'Sans suite':nav?nav.label:'';
   majOngletsProspects(viewId);
   document.getElementById('tb-actions').innerHTML='';
   const c=document.getElementById('content');
@@ -2230,8 +2232,9 @@ VIEWS.leads=function(){
       <div class="search"><span class="s-ic">🔍</span><input id="lead-search" placeholder="Rechercher un prospect (nom, ville, téléphone…)" value="${esc(_leadFilter.q)}" oninput="_leadFilter.q=this.value;renderLeadsTable()"></div>
       <select id="lead-stage-filter" onchange="_leadFilter.stage=this.value;renderLeadsTable()" style="padding:9px 13px;border:1.5px solid var(--trait);border-radius:var(--r-s);background:#fff;outline:none">
         <option value="">Toutes les étapes</option>
-        ${STAGES.map(s=>`<option value="${s.key}" ${_leadFilter.stage===s.key?'selected':''}>${esc(s.label)}</option>`).join('')}
+        ${STAGES.filter(s=>!s.lost).map(s=>`<option value="${s.key}" ${_leadFilter.stage===s.key?'selected':''}>${esc(s.label)}</option>`).join('')}
       </select>
+      <button class="btn btn-outline" onclick="go('sans-suite')">📁 Sans suite (${nbSansSuite()})</button>
       <button class="btn btn-primary" onclick="openLeadForm()">+ Nouveau prospect</button>
     </div>
     <div class="card"><div class="card-bd flush"><div id="leads-table"></div></div></div>`;
@@ -2242,7 +2245,7 @@ let _lcTaille=null;addEventListener('resize',()=>{clearTimeout(_lcTaille);_lcTai
 
 function renderLeadsTable(){
   const box=document.getElementById('leads-table');if(!box)return;
-  let list=myLeads();
+  let list=myLeads().filter(l=>!stage(l.stage).lost);   /* perdus : dossier « Sans suite » */
   const q=_leadFilter.q.toLowerCase().trim();
   if(q)list=list.filter(l=>(l.nom+' '+l.ville+' '+l.tel+' '+(l.email||'')).toLowerCase().includes(q));
   if(_leadFilter.stage)list=list.filter(l=>l.stage===_leadFilter.stage);
@@ -2851,7 +2854,7 @@ function changeStage(id,newStage){
   logAct('Étape : '+stage(prev).label+' → '+s.label, l.nom);
   saveStore();toast('Étape mise à jour.');
   closeModal();
-  const cur=currentView();if(cur==='pipeline')renderPipeline();else if(cur==='leads')renderLeadsTable();else go(cur);
+  const cur=currentView();if(cur==='pipeline')renderPipeline();else go(cur);
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -3630,7 +3633,7 @@ function confirmSign(id){
   logAct('Dossier signé — '+fmtMoney(ht),l.nom);
   createChantierFromLead(l,comment);
   saveStore();closeModal();toast('Dossier signé — CA vendu + chantier à planifier créé.','✍️');
-  const cur=currentView();if(cur==='pipeline')renderPipeline();else if(cur==='leads')renderLeadsTable();else go(cur);
+  const cur=currentView();if(cur==='pipeline')renderPipeline();else go(cur);
 }
 /* Création automatique d'un chantier « à planifier » à la signature */
 function createChantierFromLead(l,comment){
@@ -3655,6 +3658,7 @@ VIEWS.pipeline=function(){
   return `<div class="toolbar">
     <div class="muted" style="font-size:13px">${matchMedia('(hover:none),(pointer:coarse)').matches?'Touchez « Passer à » pour avancer un prospect d’une étape, ou touchez-le pour ouvrir sa fiche.':'Glissez une carte d’une colonne à l’autre pour changer son étape.'}</div>
     <div style="margin-left:auto" class="flex gap">
+      <button class="btn btn-outline btn-sm" onclick="go('sans-suite')">📁 Sans suite (${nbSansSuite()})</button>
       ${session.role==='direction'?`<button class="btn btn-outline btn-sm" onclick="go('reglages')">Gérer les étapes</button>`:''}
       <button class="btn btn-primary btn-sm" onclick="openLeadForm()">+ Nouveau prospect</button>
     </div>
@@ -5541,7 +5545,7 @@ async function openRgpd(){
     `<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>${total?`<button class="btn btn-danger" onclick="lancerPurgeRgpd()">Anonymiser ${total>1?'ces '+total+' fiches':'cette fiche'}</button>`:''}`);
 }
 function anonymiserLead(l,quand){
-  const garder=['id','typeClient','stage','createdAt','signedAt','montant','montantHT','tva','prestation','prestationAutre','clientId','source','commercialId','commercialId2','ville','cp','porteId','lostReason','etapeDepuis','_etapeVue','devisDate','type','besoinsCarte','maj','majPar'];
+  const garder=['id','typeClient','stage','createdAt','signedAt','montant','montantHT','tva','prestation','prestationAutre','clientId','source','commercialId','commercialId2','ville','cp','porteId','lostReason','perduLe','etapeAvantPerte','lostReason','etapeDepuis','_etapeVue','devisDate','type','besoinsCarte','maj','majPar'];
   const g={};for(const k of garder)if(l[k]!==undefined)g[k]=l[k];
   if(l.relances)g.relances=l.relances.map(r=>({le:r.le}));
   Object.assign(g,{nom:NOM_ANONYME,civ:'',prenom:'',nomF:'',tel:'',email:'',adresse:'',notes:'',lat:null,lng:null,anonymise:quand||todayISO()});
@@ -6518,14 +6522,14 @@ let _entOnglet='traiter';
 VIEWS.entrants=function(){
   if(session.role!=='direction')return `<div class="empty"><b>Réservé à la direction</b></div>`;
   const n={traiter:entATraiter().length,attribues:ENTRANTS.filter(e=>e.statut==='attribue').length,ecartes:ENTRANTS.filter(e=>e.statut==='ecarte'&&!e.purge).length};
-  const onglets=[['traiter',`Suivi des leads (${n.traiter})`],['attribues',`Attribués (${n.attribues})`],['ecartes',`📁 Sans suite (${n.ecartes})`],['stats','Statistiques']];
+  const onglets=[['traiter',`Suivi des leads (${n.traiter})`],['attribues',`Attribués (${n.attribues})`],['ecartes',`📁 Sans suite (${nbSansSuite()})`],['stats','Statistiques']];
   const notif='Notification' in window&&Notification.permission==='default';
   return `<div class="ag-barre" style="position:static">
-      <div class="seg">${onglets.map(([k,t])=>`<button class="${_entOnglet===k?'on':''}" onclick="_entOnglet='${k}';go('entrants')">${t}</button>`).join('')}</div>
+      <div class="seg">${onglets.map(([k,t])=>`<button class="${_entOnglet===k?'on':''}" onclick="${k==='ecartes'?`go('sans-suite')`:`_entOnglet='${k}';go('entrants')`}">${t}</button>`).join('')}</div>
       <div class="ag-nav">${notif?`<button class="btn btn-outline btn-sm" onclick="demanderNotifs()">🔔 Activer les alertes</button>`:''}<button class="btn btn-primary btn-sm" onclick="openEntrantForm()">+ Saisir un lead</button></div>
     </div>
     ${_entOnglet==='traiter'?htmlBlocMail():''}
-    <div id="ent-corps">${_entOnglet==='stats'?htmlStatsEntrants():_entOnglet==='attribues'?htmlEntAttribues():_entOnglet==='ecartes'?htmlEntEcartes():htmlEntKanban()}</div>`;
+    <div id="ent-corps">${_entOnglet==='stats'?htmlStatsEntrants():_entOnglet==='attribues'?htmlEntAttribues():htmlEntKanban()}</div>`;
 };
 VIEW_AFTER.entrants=function(){importerLeadsMail(true);clearInterval(window._entTimer);window._entTimer=setInterval(()=>{if(currentView()==='entrants'&&_entOnglet==='traiter'&&!document.getElementById('modal-bd').classList.contains('open'))go('entrants');else if(currentView()!=='entrants')clearInterval(window._entTimer);},60000);};
 /* ── Réception automatique : le Pi lit la boîte des leads (libellé « Leads ») ; on récupère ses leads ici ── */
@@ -6835,6 +6839,42 @@ function htmlEntAttribues(){
       <td>${esc(m?m.name:'—')}<div class="t-sub">${e.attribueLe?fmtDateTime(e.attribueLe):''}</div></td><td><span class="chip ${d.cls}">${esc(fait?d.txt:'⏱ '+d.txt)}</span></td></tr>`;}).join('')}</tbody></table></div></div>`;
 }
 let _ssPurgeJours=30;
+const perdusVisibles=()=>myLeads().filter(l=>stage(l.stage).lost&&!l.anonymise);
+const entDossierSS=()=>session&&session.role==='direction'?ENTRANTS.filter(e=>e.statut==='ecarte'&&!e.purge):[];
+function nbSansSuite(){return session?perdusVisibles().length+entDossierSS().length:0;}
+/* Date de classement « sans suite » d'un élément du dossier */
+const dateSS=x=>x.kind==='lead'?(x.o.perduLe||x.o.etapeDepuis||x.o.createdAt||''):(x.o.ecarteLe||x.o.recu||'');
+VIEWS['sans-suite']=function(){
+  const dir=session.role==='direction';
+  const items=[...perdusVisibles().map(o=>({kind:'lead',o})),...entDossierSS().map(o=>({kind:'ent',o}))].sort((a,b)=>String(dateSS(b)).localeCompare(String(dateSS(a))));
+  const lim=j=>new Date(Date.now()-j*864e5).toISOString();
+  const vieux=j=>items.filter(x=>String(dateSS(x))<lim(j)).length;
+  const barre=`<div class="card" style="margin-bottom:12px"><div class="card-bd flex" style="justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <div style="font-size:13px">📁 <b>Dossier « Sans suite »</b> : prospects perdus${dir?' et leads entrants classés sans suite':''}, ${items.length} au total.
+      <div class="t-sub">${dir?'La purge efface les coordonnées, les photos et les notes ; seuls la source, les dates, le montant et le motif restent pour les statistiques.':'La direction purge ce dossier régulièrement.'}</div></div>
+    ${dir?`<div class="flex gap" style="align-items:center;flex-wrap:wrap"><select class="ag-sel" onchange="_ssPurgeJours=+this.value;go('sans-suite')">${[[30,'de plus de 30 jours'],[90,'de plus de 3 mois'],[0,'tous']].map(([k,t])=>`<option value="${k}" ${_ssPurgeJours===k?'selected':''}>${t} (${k?vieux(k):items.length})</option>`).join('')}</select>
+      <button class="btn btn-danger btn-sm" ${(_ssPurgeJours?vieux(_ssPurgeJours):items.length)?'':'disabled'} onclick="purgerSansSuite()">Purger</button></div>`:''}</div></div>`;
+  if(!items.length)return barre+emptyMini('Le dossier « Sans suite » est vide.');
+  const ligne=x=>{const o=x.o;
+    if(x.kind==='lead'){const av=o.etapeAvantPerte&&stage(o.etapeAvantPerte);
+      return `<tr><td><div class="t-main" style="cursor:pointer" onclick="openLeadDetail(${o.id})">${esc(o.nom)}</div><div class="t-sub">${esc([prestL(o),o.ville].filter(Boolean).join(' · '))}${o.montant?' · '+fmtMoney(o.montant):''}</div></td>
+        <td><span class="chip chip-rouge" style="font-size:10.5px">Prospect perdu</span>${dir?`<div class="t-sub">${esc(leadComNames(o))}</div>`:''}</td>
+        <td>${esc(o.lostReason||'—')}<div class="t-sub">${av?'à l’étape « '+esc(av.label)+' » · ':''}${o.perduLe?fmtDateTime(o.perduLe):''}</div></td>
+        <td class="right"><button class="btn btn-outline btn-sm" onclick="retablirPerdu(${o.id})">↩ Remettre en cours</button></td></tr>`;}
+    return `<tr><td><div class="t-main" style="cursor:pointer" onclick="openEntCarte(${o.id})">${esc(o.nom)}</div><div class="t-sub">${esc([o.tel,o.ville].filter(Boolean).join(' · '))} · reçu le ${fmtDateTime(o.recu)}</div></td>
+      <td><span class="chip chip-gris" style="font-size:10.5px">Lead entrant · ${esc(srcLabel(o.source))}</span></td>
+      <td>${esc(o.motif||'')}<div class="t-sub">${o.ecarteLe?fmtDateTime(o.ecarteLe):''}</div></td>
+      <td class="right"><button class="btn btn-outline btn-sm" onclick="retablirEntrant(${o.id});go('sans-suite')">↩ Remettre à appeler</button></td></tr>`;};
+  return `<div class="toolbar"><div><h2 style="margin:0">Sans suite</h2></div><div style="margin-left:auto" class="flex gap">
+      <button class="btn btn-ghost btn-sm" onclick="go('prospects')">← Prospects</button>${dir?`<button class="btn btn-ghost btn-sm" onclick="_entOnglet='traiter';go('entrants')">← Leads entrants</button>`:''}</div></div>
+    ${barre}<div class="card"><div class="card-bd flush"><div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nom</th><th>Origine</th><th>Motif</th><th></th></tr></thead><tbody>${items.map(ligne).join('')}</tbody></table></div></div></div>`;
+};
+function retablirPerdu(id){
+  const l=LEADS.find(x=>x.id===id);if(!l)return;
+  const cible=l.etapeAvantPerte&&STAGES.some(s=>s.key===l.etapeAvantPerte&&!s.lost&&!s.won)?l.etapeAvantPerte:'contact';
+  l.stage=cible;delete l.lostReason;logAct('Prospect remis en cours ('+stage(cible).label+')',l.nom);
+  saveStore();toast(`${l.nom} remis à l’étape « ${stage(cible).label} ».`,'↩️');go('sans-suite');
+}
 function htmlEntEcartes(){
   const tous=ENTRANTS.filter(e=>e.statut==='ecarte'&&!e.purge),L=tous.slice().sort((a,b)=>String(b.ecarteLe).localeCompare(String(a.ecarteLe)));
   const vieux=j=>tous.filter(e=>String(e.ecarteLe||e.recu)<new Date(Date.now()-j*864e5).toISOString()).length;
@@ -6849,15 +6889,17 @@ function htmlEntEcartes(){
     <td class="right"><button class="btn btn-outline btn-sm" onclick="retablirEntrant(${e.id})">↩ Remettre à appeler</button></td></tr>`).join('')}</tbody></table></div></div>`;
 }
 function purgerSansSuite(){
-  const lim=new Date(Date.now()-_ssPurgeJours*864e5).toISOString();
-  const L=ENTRANTS.filter(e=>e.statut==='ecarte'&&!e.purge&&(!_ssPurgeJours||String(e.ecarteLe||e.recu)<lim));
-  if(!L.length)return;
-  confirmModal('Purger le dossier « Sans suite »',`${L.length} lead${L.length>1?'s':''} ${_ssPurgeJours?`classé${L.length>1?'s':''} sans suite il y a plus de ${_ssPurgeJours} jours `:''}: nom, téléphone, e-mail, adresse et message seront effacés définitivement. Cette action ne peut pas être annulée.`,()=>{
-    for(const e of L){
+  const lim=new Date(Date.now()-_ssPurgeJours*864e5).toISOString(),ok=x=>!_ssPurgeJours||String(dateSS(x))<lim;
+  const P=perdusVisibles().map(o=>({kind:'lead',o})).filter(ok).map(x=>x.o),E=entDossierSS().map(o=>({kind:'ent',o})).filter(ok).map(x=>x.o);
+  const n=P.length+E.length;if(!n)return;
+  confirmModal('Purger le dossier « Sans suite »',`${n} élément${n>1?'s':''} (${P.length} prospect${P.length>1?'s':''} perdu${P.length>1?'s':''}, ${E.length} lead${E.length>1?'s':''} entrant${E.length>1?'s':''})${_ssPurgeJours?` classé${n>1?'s':''} sans suite il y a plus de ${_ssPurgeJours} jours`:''} : coordonnées, messages, notes et photos seront effacés définitivement. Cette action ne peut pas être annulée.`,()=>{
+    const quand=new Date().toISOString();
+    for(const l of P){anonymiserLead(l,quand);if(window.rgpdAnonymiser&&l.porteId)try{window.rgpdAnonymiser(l.porteId);}catch(e){}}
+    for(const e of E){
       for(const k of ['nom','prenom','nomF','civ','tel','email','adresse','cp','ville','lat','lng','message','sujet','rappel','tentatives'])delete e[k];
-      e.nom='Lead purgé';e.purge=new Date().toISOString();
+      e.nom='Lead purgé';e.purge=quand;
     }
-    logAct(`Purge du dossier « Sans suite » (${L.length})`,'');saveStore();majPastilles();toast(`${L.length} lead${L.length>1?'s':''} purgé${L.length>1?'s':''}.`,'🗑️');go('entrants');
+    logAct(`Purge du dossier « Sans suite » (${n})`,'');saveStore();majPastilles();toast(`${n} élément${n>1?'s':''} purgé${n>1?'s':''}.`,'🗑️');go('sans-suite');
     if(synchroActive())synchroniser();
   },'Purger définitivement',true);
 }
