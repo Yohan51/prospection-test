@@ -1221,7 +1221,7 @@ function loadStore(){
     const raw=localStorage.getItem(STORE_KEY);
     if(!raw)return false;
     const d=JSON.parse(raw);
-    TEAM=d.TEAM||[];LEADS=d.LEADS||[];RDVS=d.RDVS||[];CHANTIERS=d.CHANTIERS||[];
+    TEAM=(d.TEAM||[]).filter(t=>t&&t.role!=='relais');LEADS=d.LEADS||[];RDVS=d.RDVS||[];CHANTIERS=d.CHANTIERS||[];
     CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];ENTRANTS=d.ENTRANTS||[];TACHES=d.TACHES||[];
     if(Array.isArray(d.STAGES)&&d.STAGES.length)STAGES=d.STAGES;
     if(d.PILOTAGE&&typeof d.PILOTAGE==='object')PILOTAGE=d.PILOTAGE;
@@ -1591,6 +1591,7 @@ async function envoyerPhotos(texte){
 }
 
 /* ── Cycle de synchro ── */
+let _equipeVue=false;   /* l'équipe est relue à chaque ouverture de l'appli, puis toutes les heures */
 let _syncEnCours=null,_syncMinuterie=null,_aRafraichir=false;
 function planifierSynchro(ms){if(!synchroActive()||!session)return;clearTimeout(_syncMinuterie);_syncMinuterie=setTimeout(()=>synchroniser(),ms||4000);}
 function rienDOuvert(){return !document.getElementById('modal-bd').classList.contains('open')&&!document.querySelector('.r1-screen.open')&&!document.querySelector('#draw-screen.open');}
@@ -1622,7 +1623,7 @@ function synchroniser(manuel){
       }
       try{if(await lireEnvoisRelais()){recus++;saveStore(false,true);}}catch(e){}
       /* Équipe (nouveaux comptes, changements de rôle) : de temps en temps */
-      if(manuel||!SYNC.equipeLe||Date.now()-SYNC.equipeLe>3600e3){
+      if(manuel||!_equipeVue||!SYNC.equipeLe||Date.now()-SYNC.equipeLe>3600e3){_equipeVue=true;
         try{appliquerEquipe((await (await appelServeur('/equipe')).json()).equipe);SYNC.equipeLe=Date.now();}catch(e){}
       }
       const texte=etatPourEnvoi(),emp=hashTxt(texte);
@@ -5845,7 +5846,7 @@ function importData(input){
     let d;try{d=JSON.parse(e.target.result);}catch(err){toast('Fichier illisible (JSON invalide).');return;}
     confirmModal('Importer la sauvegarde','Remplacer les données actuelles par celles du fichier « '+file.name+' » ? Pensez à exporter une sauvegarde avant si besoin.',()=>{
       try{
-        TEAM=d.TEAM||[];LEADS=d.LEADS||[];RDVS=d.RDVS||[];CHANTIERS=d.CHANTIERS||[];
+        TEAM=(d.TEAM||[]).filter(t=>t&&t.role!=='relais');LEADS=d.LEADS||[];RDVS=d.RDVS||[];CHANTIERS=d.CHANTIERS||[];
         CHARGES=d.CHARGES||[];ENCAISSEMENTS=d.ENCAISSEMENTS||[];JOURNAL=d.JOURNAL||[];ENTRANTS=d.ENTRANTS||[];TACHES=d.TACHES||[];
         if(Array.isArray(d.STAGES)&&d.STAGES.length)STAGES=d.STAGES;
         if(d.PILOTAGE&&typeof d.PILOTAGE==='object')PILOTAGE=d.PILOTAGE; else PILOTAGE={};
