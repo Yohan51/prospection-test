@@ -449,6 +449,22 @@ tbody tr:hover{background:var(--bleu-pale);}
 .kb-card-amt{font-size:12px;font-weight:700;color:var(--bleu);white-space:nowrap;}
 .kb-card-meta{font-size:11.5px;color:var(--gris);margin-top:5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
 .kb-col.dragover .kb-col-bd{background:var(--bleu-pale);outline:2px dashed var(--bleu);outline-offset:-6px;border-radius:var(--r-s);}
+/* Pipeline : une seule rangée de colonnes qui défile de côté ; chaque colonne défile seule, en-têtes toujours visibles */
+@media (min-width:561px){
+  .kanban.kb-pipe{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;align-items:stretch;height:calc(100vh - 230px);min-height:380px;padding-bottom:10px;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch;}
+  .kanban.kb-pipe::-webkit-scrollbar{height:10px}.kanban.kb-pipe::-webkit-scrollbar-thumb{background:var(--trait-fort);border-radius:6px}
+  .kb-pipe .kb-col{flex:0 0 236px;max-height:100%;min-height:0;scroll-snap-align:start;}
+  .kb-pipe .kb-col-hd{position:static;}
+  .kb-pipe .kb-col-bd{min-height:0;overflow-y:auto;overscroll-behavior:contain;}
+}
+.kb-col-hd .kb-tot{display:block;font-size:11px;font-weight:600;color:var(--gris);margin-top:1px;}
+.kb-col-hd .kb-tit{flex:1;min-width:0;line-height:1.25;}
+.kb-col-hd .kb-tit b{display:block;font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.kb-pipe .kb-card{padding:10px 11px;margin-bottom:8px;}
+.kb-pipe .kb-card-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}
+.kb-pipe .kb-card-meta{flex-wrap:nowrap;}
+.kb-pipe .kb-card-meta .kb-meta-t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.kb-pipe .kb-next{margin-top:8px;padding:5px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 @media (max-width:560px){.kanban{grid-template-columns:1fr;gap:10px;}.kb-col.vide .kb-col-bd{display:none;}.kb-col.vide .kb-col-hd{border-bottom:0;border-radius:var(--r-m);}}
 
 /* ── Empty state ── */
@@ -3717,7 +3733,7 @@ VIEWS.pipeline=function(){
       <button class="btn btn-primary btn-sm" onclick="openLeadForm()">+ Nouveau prospect</button>
     </div>
   </div>
-  <div class="kanban" id="kanban"></div>`;
+  <div class="kanban kb-pipe" id="kanban"></div>`;
 };
 VIEW_AFTER.pipeline=function(){renderPipeline();};
 
@@ -3771,22 +3787,30 @@ function renderPipeline(){
     const total=items.reduce((a,l)=>a+(l.montant||0),0);
     return `<div class="kb-col${items.length?'':' vide'}" data-stage="${s.key}"
         ondragover="kbDragOver(event,this)" ondragleave="this.classList.remove('dragover')" ondrop="kbDrop(event,this)">
-      <div class="kb-col-hd"><span class="tag" style="background:${s.color}"></span><b>${esc(s.label)}</b><span class="ct">${items.length}</span></div>
+      <div class="kb-col-hd"><span class="tag" style="background:${s.color}"></span><span class="kb-tit"><b title="${esc(s.label)}">${esc(s.label)}</b>${total>0?`<span class="kb-tot">${fmtMoney(total)}</span>`:''}</span><span class="ct">${items.length}</span></div>
       <div class="kb-col-bd">
         ${items.map(l=>kbCard(l)).join('')||'<div class="muted" style="font-size:12px;text-align:center;padding:14px 0">—</div>'}
-        ${total>0?`<div class="muted" style="font-size:11.5px;text-align:center;padding-top:4px">Total ${fmtMoney(total)}</div>`:''}
       </div>
     </div>`;
   }).join('');
+  ajusterHauteurPipe();
 }
+/* Le tableau occupe exactement la hauteur restante de l'écran : pas de défilement de page, chaque colonne défile seule */
+function ajusterHauteurPipe(){
+  const box=document.getElementById('kanban');if(!box)return;
+  if(!matchMedia('(min-width:561px)').matches){box.style.height='';return;}
+  const haut=box.getBoundingClientRect().top+scrollY;
+  box.style.height=Math.max(380,innerHeight-haut-20)+'px';
+}
+addEventListener('resize',()=>{if(document.getElementById('kanban'))ajusterHauteurPipe();});
 function kbCard(l){
   const com=teamMember(l.commercialId);
   return `<div class="kb-card" draggable="true" data-id="${l.id}"
       ondragstart="kbDragStart(event,${l.id})" ondragend="this.classList.remove('drag')"
       onclick="openLeadDetail(${l.id})">
     <div class="kb-card-top"><span class="kb-card-name">${l.typeClient?'🏢 ':''}${esc(l.nom)}</span><span class="kb-card-amt">${fmtMoney(l.montant)}</span></div>
-    <div class="kb-card-meta">${prestDot(l.prestation)}${esc(prestL(l))} · ${esc(l.ville)}</div>
-    ${(()=>{const n=etapeSuivante(l.stage);return n?`<button class="kb-next" onclick="event.stopPropagation();kbAvancer(${l.id})">Passer à : ${esc(n.won?'Signé (devis Interfast)':n.label)} ▸</button>`:'';})()}
+    <div class="kb-card-meta">${prestDot(l.prestation)}<span class="kb-meta-t" title="${esc(prestL(l))}${l.ville?' · '+esc(l.ville):''}">${esc(prestL(l))}${l.ville?' · '+esc(l.ville):''}</span></div>
+    ${(()=>{const n=etapeSuivante(l.stage);return n?`<button class="kb-next" title="Passer à : ${esc(n.won?'Signé (devis Interfast)':n.label)}" onclick="event.stopPropagation();kbAvancer(${l.id})">Passer à : ${esc(n.won?'Signé':n.label)} ▸</button>`:'';})()}
     ${session.role==='direction'&&com?`<div class="kb-card-meta"><span class="ava" style="width:18px;height:18px;font-size:8px;background:${ROLES.commercial.color}">${initials(com.name)}</span> ${esc(com.name.split(' ')[0])}</div>`:''}
   </div>`;
 }
