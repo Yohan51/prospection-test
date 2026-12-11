@@ -3,6 +3,8 @@
   sudo sublime-comptes liste
   sudo sublime-comptes ajouter <identifiant> "<Prénom NOM>" <direction|commercial|technique|operateur> [email]
   sudo sublime-comptes code <identifiant>        (change le code d'une personne)
+  sudo sublime-comptes nom <identifiant> "<Prénom NOM>"   (corrige le nom affiché)
+  sudo sublime-comptes supprimer <identifiant>   (compte créé par erreur ; pour un départ, préférez « desactiver »)
   sudo sublime-comptes desactiver <identifiant>  (téléphone perdu, départ…)
   sudo sublime-comptes activer <identifiant>
   sudo sublime-comptes admin <identifiant>       (autorise la copie automatique des sauvegardes sur son Mac)
@@ -98,6 +100,27 @@ def main(a):
         print(f'\n  Code à mettre dans MacroDroid (en-tête X-Code) :   {code}\n')
         print('Ce code n’est affiché qu’une fois et ne donne accès à rien d’autre qu’aux SMS à envoyer.')
         print(f'Pour le changer : relancez la même commande. Pour le couper : sudo sublime-comptes desactiver {i}')
+        return
+    if a[0] == 'nom' and len(a) == 3:
+        c = trouve(a[1].lower())
+        if not c:
+            sys.exit(f'Pas de compte « {a[1]} ».')
+        ancien, c['nom'] = c.get('nom', ''), a[2].strip()
+        ecrire(d)
+        print(f'« {c["id"]} » : {ancien} → {c["nom"]}')
+        return
+    if a[0] == 'supprimer' and len(a) == 2:
+        c = trouve(a[1].lower())
+        if not c:
+            sys.exit(f'Pas de compte « {a[1]} ».')
+        coffre = os.path.join(os.path.dirname(COMPTES), 'coffre', c['id'])
+        if os.path.isdir(coffre) and any(f != 'index.json' for f in os.listdir(coffre)):
+            sys.exit(f'Le coffre-fort de « {c["id"]} » contient des documents : désactivez plutôt le compte (sudo sublime-comptes desactiver {c["id"]}).')
+        if input(f'Supprimer définitivement le compte « {c["id"]} » ({c.get("nom", "")}) ? Tapez oui : ').strip().lower() != 'oui':
+            sys.exit('Rien n’a été supprimé.')
+        cs.remove(c)
+        ecrire(d)
+        print('Compte supprimé.')
         return
     if a[0] == 'admin' and len(a) == 2:
         c = trouve(a[1].lower())

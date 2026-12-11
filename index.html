@@ -6316,7 +6316,9 @@ VIEW_AFTER.rh=function(){if(!RH_ETAT.charge)rhCharger().then(()=>{if(currentView
 
 function rhHtmlEntretiens(){
   const L=rhEntretiens(),parSal=new Map();
-  for(const e of L){const k=e.salarieId||('nom:'+e.salarieNom);if(!parSal.has(k))parSal.set(k,[]);parSal.get(k).push(e);}
+  /* Entretien saisi en « Autre personne » avant que la personne ait son compte : rattaché à son compte par le nom */
+  const parNom=n=>{const x=String(n||'').trim().toLowerCase();const m=TEAM.find(t=>String(t.name||'').trim().toLowerCase()===x);return m?m.id:null;};
+  for(const e of L){const k=e.salarieId||parNom(e.salarieNom)||('nom:'+e.salarieNom);if(!parSal.has(k))parSal.set(k,[]);parSal.get(k).push(e);}
   const auj=todayISO();
   /* Une personne choisie : ses entretiens */
   if(RH_ETAT.pour){
@@ -6335,7 +6337,7 @@ function rhHtmlEntretiens(){
   }
   /* Toutes les personnes, en tuiles : salariés actuels, puis personnes qui ne sont plus dans l'équipe */
   const pers=rhSalaries().map(x=>({k:x.id,nom:x.nom,poste:x.poste}));
-  for(const [k,E] of parSal)if(!pers.some(p=>p.k===k))pers.push({k,nom:E[0].salarieNom,poste:(E[0].poste||'')+(k.startsWith('nom:')||!teamMember(k)?' · hors équipe':''),ancien:true});
+  for(const [k,E] of parSal)if(!pers.some(p=>p.k===k))pers.push({k,nom:E[0].salarieNom,poste:(E[0].poste?E[0].poste+' · ':'')+'pas de compte sur l’appli',ancien:true});
   if(!pers.length)return emptyMini('Aucun salarié pour l’instant.');
   return `<p class="muted" style="font-size:13px;margin:0 0 12px">Choisissez une personne pour voir ses entretiens ou en préparer un nouveau.</p>
     <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">${(RH_ETAT._pers=pers).map((p,i)=>{
