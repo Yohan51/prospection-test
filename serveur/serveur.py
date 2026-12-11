@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.13.0'
+VERSION = '1.14.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -540,7 +540,8 @@ def relever_leads():
                               if re.search(r'AUTHENTICATIONFAILED|Invalid credentials|LOGIN', m, re.I) else 'Erreur IMAP : ' + m[:200])
         except Exception as e:
             etat['erreur'] = str(e)[:200] or e.__class__.__name__
-        limite = (datetime.now(timezone.utc) - timedelta(days=60)).isoformat()
+        # copie de transit seulement : les appareils de la direction récupèrent les leads en quelques minutes
+        limite = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
         base['leads'] = [l for l in base['leads'] if l.get('recu', '') >= limite][-500:]
         ecrire(LEADS_F, json.dumps(base, ensure_ascii=False).encode('utf-8'))
         os.chmod(LEADS_F, 0o600)
@@ -1092,7 +1093,7 @@ class Gestion(BaseHTTPRequestHandler):
                 return self.repondre(403, {'erreur': 'Réservé à la direction'})
             cfg = lire_json(LEADS_CFG, {})
             base = lire_json(LEADS_F, {'leads': [], 'etat': {}})
-            limite = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat()
+            limite = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
             return self.repondre(200, {'config': {'adresse': cfg.get('adresse', ''), 'dossier': cfg.get('dossier', 'Leads'),
                                                   'actif': bool(cfg.get('actif')), 'mdp': bool(cfg.get('mdp'))},
                                        'etat': base.get('etat', {}), 'leads': [l for l in base['leads'] if l.get('recu', '') >= limite]})

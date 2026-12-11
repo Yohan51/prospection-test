@@ -6758,11 +6758,14 @@ function entRappel(id){
   entMaj(e,`Rappel programmé ${fmtDate(date)} à ${heure.replace(':','h')}.`,'🔔');
 }
 function finirTacheRappel(e){const t=e.rappel&&e.rappel.tacheId&&TACHES.find(x=>x.id===e.rappel.tacheId);if(t&&!t.fait){t.fait=true;t.faitLe=new Date().toISOString();}}
+const MOTIFS_JETES=['Hors secteur','Doublon','Spam / faux numéro'];
+function purgerEntrant(e){for(const k of ['nom','prenom','nomF','civ','tel','email','adresse','cp','ville','lat','lng','message','sujet','rappel','tentatives'])delete e[k];e.nom='Lead purgé';e.purge=new Date().toISOString();}
 const MOTIFS_SANS_SUITE=[['Pas intéressé','🙅'],['Hors secteur','🗺️'],['Doublon','👥'],['Spam / faux numéro','🚫'],['Autre','…']];
 function openEntSansSuite(id){
   const e=ENTRANTS.find(x=>x.id===id);if(!e)return;
   openModal('Sans suite',e.nom,`
-    <div class="ent-motifs">${MOTIFS_SANS_SUITE.map(([m,ic])=>`<button class="btn btn-outline" onclick="entSansSuite(${id},'${m.replace(/'/g,"\\'")}')">${ic} ${m}</button>`).join('')}</div>
+    <div class="ent-motifs">${MOTIFS_SANS_SUITE.map(([m,ic])=>`<button class="btn btn-outline" onclick="entSansSuite(${id},'${m.replace(/'/g,"\\'")}')">${ic} ${m}${MOTIFS_JETES.includes(m)?'<span style="display:block;font-size:11px;font-weight:400;opacity:.75">jeté aussitôt</span>':''}</button>`).join('')}</div>
+    <p class="muted" style="font-size:12px;margin-top:8px">« Hors secteur », « Doublon » et « Spam / faux numéro » effacent la demande tout de suite. Les autres motifs la rangent dans le dossier « Sans suite », purgé régulièrement.</p>
     <div class="field" style="margin-top:12px"><label>Précision <span class="muted" style="font-weight:400">(facultatif)</span></label><input id="ss-prec" placeholder="Ex. : habite à Reims, déjà client de M. X…"></div>`,
     `<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>`);
 }
@@ -6771,6 +6774,10 @@ function entSansSuite(id,motif){
   const prec=(document.getElementById('ss-prec')||{}).value||'';
   Object.assign(e,{statut:'ecarte',motif:[motif,prec.trim()].filter(Boolean).join(' – '),ecarteLe:new Date().toISOString(),ecartePar:session.id});
   entPremierContact(e);finirTacheRappel(e);
+  if(MOTIFS_JETES.includes(motif)){   /* hors secteur / doublon : jeté tout de suite, seule la trace statistique reste */
+    purgerEntrant(e);logAct('Lead entrant jeté ('+motif+')','');closeModal();
+    entMaj(e,`Lead jeté (${motif.toLowerCase()}) : ses données sont effacées.`,'🗑️');return;
+  }
   logAct('Lead entrant sans suite ('+motif+')',e.nom);closeModal();
   entMaj(e,'Rangé dans le dossier « Sans suite » ('+motif.toLowerCase()+').','📁');
 }
@@ -6895,10 +6902,7 @@ function purgerSansSuite(){
   confirmModal('Purger le dossier « Sans suite »',`${n} élément${n>1?'s':''} (${P.length} prospect${P.length>1?'s':''} perdu${P.length>1?'s':''}, ${E.length} lead${E.length>1?'s':''} entrant${E.length>1?'s':''})${_ssPurgeJours?` classé${n>1?'s':''} sans suite il y a plus de ${_ssPurgeJours} jours`:''} : coordonnées, messages, notes et photos seront effacés définitivement. Cette action ne peut pas être annulée.`,()=>{
     const quand=new Date().toISOString();
     for(const l of P){anonymiserLead(l,quand);if(window.rgpdAnonymiser&&l.porteId)try{window.rgpdAnonymiser(l.porteId);}catch(e){}}
-    for(const e of E){
-      for(const k of ['nom','prenom','nomF','civ','tel','email','adresse','cp','ville','lat','lng','message','sujet','rappel','tentatives'])delete e[k];
-      e.nom='Lead purgé';e.purge=quand;
-    }
+    for(const e of E)purgerEntrant(e);
     logAct(`Purge du dossier « Sans suite » (${n})`,'');saveStore();majPastilles();toast(`${n} élément${n>1?'s':''} purgé${n>1?'s':''}.`,'🗑️');go('sans-suite');
     if(synchroActive())synchroniser();
   },'Purger définitivement',true);
