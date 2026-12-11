@@ -1280,7 +1280,7 @@ class Gestion(BaseHTTPRequestHandler):
             return self.repondre(200, {'id': c['id'], 'nom': c.get('nom', c['id']), 'role': c.get('role', 'commercial'),
                                        'email': c.get('email', ''), 'tel': c.get('tel', '')})
         if parts == ['equipe']:
-            return self.repondre(200, {'equipe': [{k: x.get(k, '') for k in ('id', 'nom', 'role', 'email', 'tel')} for x in comptes()]})
+            return self.repondre(200, {'equipe': [{k: x.get(k, '') for k in ('id', 'nom', 'role', 'email', 'tel')} for x in comptes() if x.get('role') != 'relais']})
         if parts == ['sauvegarde']:
             # Archive complète et à jour des données (pour la copie automatique sur le Mac) : direction ou administrateur
             if c.get('role') != 'direction' and not c.get('admin'):

@@ -1458,7 +1458,9 @@ function reprendreSession(){
 
 /* ── L'équipe = les comptes du serveur ── */
 function appliquerEquipe(liste){
-  if(!Array.isArray(liste)||!liste.length)return;
+  if(!Array.isArray(liste))return;
+  liste=liste.filter(c=>c&&c.role!=='relais');      /* comptes techniques (téléphone relais SMS) : pas des salariés */
+  if(!liste.length)return;
   const ids=new Set(liste.map(c=>c.id));
   TEAM=TEAM.filter(t=>ids.has(t.id));
   for(const c of liste){
@@ -6247,7 +6249,7 @@ function htmlTachesLead(l){
 const RH_CLE=STORE_KEY+'_rh';
 const RH_TYPES={texte:'Réponse libre',note:'Note de 1 à 5',ouinon:'Oui / Non'};
 const RH_NOTES=['','1 – Insuffisant','2 – À améliorer','3 – Conforme','4 – Très bien','5 – Excellent'];
-let RH={trames:[],entretiens:[]},RH_ETAT={charge:false,attente:false,erreur:'',onglet:'entretiens',filtre:''};
+let RH={trames:[],entretiens:[]},RH_ETAT={charge:false,attente:false,erreur:'',onglet:'entretiens',filtre:'',pour:null};
 const rhId=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function rhTramesDefaut(){
   const q=(libelle,type)=>({id:rhId('q'),libelle,type:type||'texte'}),t=Date.now();
@@ -6304,7 +6306,7 @@ VIEWS.rh=function(){
     :synchroActive()?`<span class="chip chip-vert">🔒 Enregistré sur le serveur, visible par la direction uniquement</span>`:`<span class="chip chip-gris">Enregistré sur cet appareil uniquement</span>`;
   return `<div class="ag-barre" style="position:static">
       <div class="seg"><button class="${RH_ETAT.onglet==='entretiens'?'on':''}" onclick="RH_ETAT.onglet='entretiens';go('rh')">Entretiens</button><button class="${RH_ETAT.onglet==='trames'?'on':''}" onclick="RH_ETAT.onglet='trames';go('rh')">Trames</button></div>
-      <div class="ag-nav">${RH_ETAT.onglet==='trames'?`<button class="btn btn-primary btn-sm" onclick="rhEditerTrame()">+ Nouvelle trame</button>`:`<button class="btn btn-primary btn-sm" onclick="rhNouvelEntretien()">+ Nouvel entretien</button>`}</div>
+      <div class="ag-nav">${RH_ETAT.onglet==='trames'?`<button class="btn btn-primary btn-sm" onclick="rhEditerTrame()">+ Nouvelle trame</button>`:`<button class="btn btn-primary btn-sm" onclick="rhNouvelEntretien(RH_ETAT.pour&&!RH_ETAT.pour.startsWith('nom:')?RH_ETAT.pour:undefined)">+ Nouvel entretien</button>`}</div>
     </div>
     <div style="margin:0 0 12px">${etat}</div>
     ${RH_ETAT.onglet==='trames'?rhHtmlTrames():rhHtmlEntretiens()}`;
@@ -6314,23 +6316,35 @@ VIEW_AFTER.rh=function(){if(!RH_ETAT.charge)rhCharger().then(()=>{if(currentView
 function rhHtmlEntretiens(){
   const L=rhEntretiens(),parSal=new Map();
   for(const e of L){const k=e.salarieId||('nom:'+e.salarieNom);if(!parSal.has(k))parSal.set(k,[]);parSal.get(k).push(e);}
-  const sans=rhSalaries().filter(s=>!parSal.has(s.id));
   const auj=todayISO();
-  const cartes=[...parSal.entries()].map(([k,E])=>{
-    const dern=E[0],prochain=E.map(e=>e.prochain).filter(Boolean).sort().pop();
-    return `<div class="card" style="margin-bottom:12px"><div class="card-bd">
-      <div class="flex" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
-        <div><div class="t-main" style="font-size:15px">${esc(dern.salarieNom)}</div><div class="t-sub">${esc(dern.poste||'')}${dern.poste?' · ':''}${E.length} entretien${E.length>1?'s':''}</div></div>
-        <div class="flex gap" style="flex-wrap:wrap">
-          ${prochain?`<span class="chip ${prochain<auj?'chip-rouge':'chip-bleu'}">Prochain : ${fmtDate(prochain)}</span>`:''}
-        </div></div>
-      <table class="tbl" style="margin-top:8px"><tbody>${E.map(e=>`<tr style="cursor:pointer" onclick="rhOuvrirEntretien('${e.id}')">
-        <td style="width:110px">${fmtDate(e.date)}</td><td>${esc(e.trameNom)}</td>
-        <td class="right"><span class="chip ${e.statut==='finalise'?'chip-vert':'chip-ambre'}">${e.statut==='finalise'?'Finalisé':'Brouillon'}</span></td></tr>`).join('')}</tbody></table>
-    </div></div>`;}).join('');
-  return (cartes||'')+(sans.length?`<div class="sec-lbl" style="margin-top:6px">Sans entretien enregistré</div>
-    <div class="flex gap" style="flex-wrap:wrap">${sans.map(x=>`<button class="btn btn-outline btn-sm" onclick="rhNouvelEntretien('${x.id}')">+ ${esc(x.nom)}</button>`).join('')}</div>`:'')
-    +(!L.length&&!sans.length?emptyMini('Aucun entretien pour l’instant.'):'');
+  /* Une personne choisie : ses entretiens */
+  if(RH_ETAT.pour){
+    const k=RH_ETAT.pour,E=parSal.get(k)||[],m=teamMember(k);
+    const nom=m?m.name:(E[0]?E[0].salarieNom:k.replace(/^nom:/,'')),poste=m?roleInfo(m.role).label:(E[0]&&E[0].poste)||'';
+    const prochain=E.map(e=>e.prochain).filter(Boolean).sort().pop();
+    return `<div class="toolbar"><button class="btn btn-ghost btn-sm" onclick="RH_ETAT.pour=null;go('rh')">← Tous les salariés</button>
+        <div style="margin-left:auto;text-align:right"><b>${esc(nom)}</b>${poste?`<div class="t-sub">${esc(poste)}</div>`:''}</div></div>
+      ${prochain?`<div style="margin:0 0 12px"><span class="chip ${prochain<auj?'chip-rouge':'chip-bleu'}">Prochain entretien : ${fmtDate(prochain)}</span></div>`:''}
+      ${E.length?`<div class="card"><div class="card-bd flush"><table class="tbl"><tbody>${E.map(e=>`<tr style="cursor:pointer" onclick="rhOuvrirEntretien('${e.id}')">
+        <td style="width:34px;font-size:20px">📝</td>
+        <td><div class="t-main">${esc(e.trameNom)}</div><div class="t-sub">${fmtDate(e.date)}${e.poste?' · '+esc(e.poste):''}</div></td>
+        <td class="right nowrap"><span class="chip ${e.statut==='finalise'?'chip-vert':'chip-ambre'}">${e.statut==='finalise'?'Finalisé':'Brouillon'}</span>
+          <button class="btn btn-outline btn-sm" style="margin-left:6px" onclick="event.stopPropagation();rhOuvrirEntretien('${e.id}')">Ouvrir</button></td></tr>`).join('')}</tbody></table></div></div>`
+      :`<div class="empty"><div class="em-ic">📝</div><b>Aucun entretien pour l’instant</b><p>Créez le premier entretien de cette personne avec « + Nouvel entretien ».</p></div>`}`;
+  }
+  /* Toutes les personnes, en tuiles : salariés actuels, puis personnes qui ne sont plus dans l'équipe */
+  const pers=rhSalaries().map(x=>({k:x.id,nom:x.nom,poste:x.poste}));
+  for(const [k,E] of parSal)if(!pers.some(p=>p.k===k))pers.push({k,nom:E[0].salarieNom,poste:(E[0].poste||'')+(k.startsWith('nom:')||!teamMember(k)?' · hors équipe':''),ancien:true});
+  if(!pers.length)return emptyMini('Aucun salarié pour l’instant.');
+  return `<p class="muted" style="font-size:13px;margin:0 0 12px">Choisissez une personne pour voir ses entretiens ou en préparer un nouveau.</p>
+    <div class="grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px">${(RH_ETAT._pers=pers).map((p,i)=>{
+      const E=parSal.get(p.k)||[],brouillons=E.filter(e=>e.statut!=='finalise').length,prochain=E.map(e=>e.prochain).filter(Boolean).sort().pop();
+      return `<div class="card" style="cursor:pointer${p.ancien?';opacity:.75':''}" onclick="RH_ETAT.pour=RH_ETAT._pers[${i}].k;go('rh')"><div class="card-bd">
+        <div class="flex gap" style="align-items:center"><span class="av" style="width:36px;height:36px;border-radius:50%;background:var(--marine);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex-shrink:0">${esc(initials(p.nom))}</span>
+          <div style="min-width:0"><div class="t-main">${esc(p.nom)}</div><div class="t-sub">${esc(p.poste)}</div></div></div>
+        <div class="t-sub" style="margin-top:10px">${E.length?`${E.length} entretien${E.length>1?'s':''} · dernier le ${fmtDate(E[0].date)}`:'Aucun entretien'}${brouillons?` · <b>${brouillons} brouillon${brouillons>1?'s':''}</b>`:''}</div>
+        ${prochain?`<div style="margin-top:8px"><span class="chip ${prochain<auj?'chip-rouge':'chip-bleu'}">Prochain : ${fmtDate(prochain)}</span></div>`:''}
+      </div></div>`;}).join('')}</div>`;
 }
 function rhHtmlTrames(){
   const T=rhTrames();
