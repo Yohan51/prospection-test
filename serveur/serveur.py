@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.17.0'
+VERSION = '1.17.1'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -1361,7 +1361,10 @@ class Gestion(BaseHTTPRequestHandler):
             # Chaque salarié : ses propres entretiens, finalisés seulement (jamais les brouillons ni ceux des autres)
             with _verrou_rh:
                 d = lire_rh()
-            mes = [e for e in d['entretiens'] if e.get('salarieId') == c.get('id') and not e.get('supprime') and e.get('statut') == 'finalise']
+            nom = str(c.get('nom') or '').strip().lower()
+            # Saisi en « Autre personne » avant la création du compte : rattaché par le nom (sans identifiant seulement)
+            a_moi = lambda e: e.get('salarieId') == c.get('id') or (not e.get('salarieId') and nom and str(e.get('salarieNom') or '').strip().lower() == nom)
+            mes = [e for e in d['entretiens'] if a_moi(e) and not e.get('supprime') and e.get('statut') == 'finalise']
             return self.repondre(200, {'entretiens': sorted(mes, key=lambda e: str(e.get('date')), reverse=True)})
         if parts == ['pf', 'leads']:
             if c.get('role') != 'direction':
