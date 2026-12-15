@@ -53,3 +53,9 @@ Le Pi n'envoie à chaque appareil que ce que son compte a le droit de voir :
 Les SMS et l'agenda abonné de chaque personne viennent de son propre appareil ou d'un appareil de la direction (les seuls qui voient tous ses RDV).
 
 L'anti-doublon des commerciaux interroge le Pi, qui répond seulement « déjà suivi par … », sans montrer la fiche.
+
+## Verrouillage et appareils (version 1.19.0)
+
+- Chaque appareil demande un code à 4-6 chiffres (ou Face ID / empreinte) à l'ouverture et après quelques minutes sans utilisation. Code oublié : le code personnel du serveur est redemandé.
+- La direction voit, dans Équipe, les appareils de chacun avec leur dernière connexion, et peut en déconnecter un : à sa prochaine connexion au serveur, il efface toutes ses données. Liste gardée dans `appareils.json`.
+- Téléphone perdu ou volé : déconnectez l'appareil ET changez le code personnel de la personne (`sudo sublime-comptes code <identifiant>`).

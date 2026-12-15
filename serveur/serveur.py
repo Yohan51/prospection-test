@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.18.0'
+VERSION = '1.19.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -1160,6 +1160,48 @@ def boucle_google():
                 pass
 
 
+# ── Appareils : dernier passage de chaque appareil, et déconnexion à distance par la direction ──
+APPAREIL_OK = re.compile(r'^[A-Za-z0-9_-]{4,64}$')
+_appareils_verrou, _appareils_vu = threading.Lock(), {}
+
+
+def lire_appareils():
+    try:
+        with open(os.path.join(DATA, 'appareils.json'), encoding='utf-8') as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def ecrire_appareils(d):
+    p = os.path.join(DATA, 'appareils.json')
+    with open(p + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.chmod(p + '.tmp', 0o600)
+    os.replace(p + '.tmp', p)
+
+
+def appareil_revoque(app):
+    a = lire_appareils().get(app)
+    return bool(a and a.get('revoque'))
+
+
+def noter_appareil(app, c, nom):
+    """Dernier passage (écrit au plus une fois par minute et par appareil)."""
+    if time.time() - _appareils_vu.get(app, 0) < 60:
+        return
+    _appareils_vu[app] = time.time()
+    with _appareils_verrou:
+        d = lire_appareils()
+        a = d.get(app) or {'premier': int(time.time())}
+        a.update({'compte': c['id'], 'vu': int(time.time())})
+        if nom:
+            a['nom'] = nom
+        d[app] = a
+        ecrire_appareils(d)
+
+
 def esc_html(x):
     return str(x).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
@@ -1187,7 +1229,7 @@ class Gestion(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Methods', 'GET, PUT, POST, DELETE, OPTIONS')
-        self.send_header('Access-Control-Allow-Headers', 'X-Code, Content-Type, If-None-Match')
+        self.send_header('Access-Control-Allow-Headers', 'X-Code, X-Appareil, X-Appareil-Nom, Content-Type, If-None-Match')
         self.send_header('Access-Control-Expose-Headers', 'ETag')
         self.send_header('Access-Control-Max-Age', '86400')
         if corps:
@@ -1215,6 +1257,13 @@ class Gestion(BaseHTTPRequestHandler):
             self.repondre(401, {'erreur': 'Code incorrect'})
             return None
         self.qui = c['id']
+        app = self.headers.get('X-Appareil', '')
+        if APPAREIL_OK.match(app):
+            if appareil_revoque(app):
+                self.repondre(401, {'erreur': 'Cet appareil a été déconnecté par la direction', 'revoque': True})
+                return None
+            nom = re.sub(r'[^A-Za-z0-9 ._()-]', '', self.headers.get('X-Appareil-Nom', ''))[:40]
+            noter_appareil(app, c, nom)
         if c.get('role') == 'relais' and not RELAIS_OK.match(self.path.split('?')[0]):
             self.repondre(403, {'erreur': 'Compte réservé au relais SMS'})
             return None
@@ -1281,6 +1330,10 @@ class Gestion(BaseHTTPRequestHandler):
                                        'email': c.get('email', ''), 'tel': c.get('tel', '')})
         if parts == ['equipe']:
             return self.repondre(200, {'equipe': [{k: x.get(k, '') for k in ('id', 'nom', 'role', 'email', 'tel')} for x in comptes() if x.get('role') != 'relais']})
+        if parts == ['pf', 'appareils']:
+            if c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Réservé à la direction'})
+            return self.repondre(200, {'appareils': [dict(v, id=k) for k, v in lire_appareils().items()]})
         if parts == ['sauvegarde']:
             # Archive complète et à jour des données (pour la copie automatique sur le Mac) : direction ou administrateur
             if c.get('role') != 'direction' and not c.get('admin'):
@@ -1518,6 +1571,22 @@ class Gestion(BaseHTTPRequestHandler):
                 idx.append(doc)
                 ecrire_index(d, idx)
             return self.repondre(200, doc)
+        if parts[:2] == ['pf', 'appareils'] and len(parts) == 4 and parts[3] in ('deconnecter', 'retablir') and APPAREIL_OK.match(parts[2]):
+            if c.get('role') != 'direction':
+                return self.repondre(403, {'erreur': 'Réservé à la direction'})
+            n = int(self.headers.get('Content-Length') or 0)
+            if 0 < n < 10000:
+                self.rfile.read(n)
+            with _appareils_verrou:
+                d = lire_appareils()
+                if parts[2] not in d:
+                    return self.repondre(404, {'erreur': 'Appareil inconnu'})
+                if parts[3] == 'deconnecter':
+                    d[parts[2]].update({'revoque': int(time.time()), 'revoquePar': c['id']})
+                else:
+                    d[parts[2]].pop('revoque', None)
+                ecrire_appareils(d)
+            return self.repondre(200, {'ok': True})
         if parts == ['pf', 'doublon']:
             corps = self.lire_corps(5000)
             if corps is None:

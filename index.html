@@ -624,6 +624,17 @@ tbody tr:hover{background:var(--bleu-pale);}
 }
 
 /* ── Modale ── */
+ #verrou{position:fixed;inset:0;z-index:3000;display:none;align-items:center;justify-content:center;background:linear-gradient(160deg,#0C508C,#09345F);padding:24px;}
+#verrou.on{display:flex;}
+body.verrouille #app{filter:blur(14px);}
+.vr-boite{background:#fff;border-radius:22px;padding:28px 24px;width:100%;max-width:340px;display:flex;flex-direction:column;align-items:center;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,.3);}
+.vr-ico{width:64px;height:64px;border-radius:15px;box-shadow:0 1px 4px rgba(0,0,0,.2);}
+.vr-boite b{font-size:18px;color:var(--marine);}
+.vr-sous{font-size:13px;color:var(--gris);margin-top:-6px;}
+.vr-boite input{width:100%;text-align:center;font-size:24px;letter-spacing:8px;padding:12px;border:1px solid var(--trait-fort);border-radius:12px;}
+#vr-perso{letter-spacing:normal;font-size:17px;}
+.vr-err{min-height:18px;font-size:12.5px;color:var(--rouge);text-align:center;}
+.vr-oubli{font-size:13px;margin-top:4px;color:var(--bleu);}
 .modal-bd{position:fixed;inset:0;background:rgba(19,41,61,.52);backdrop-filter:blur(2px);z-index:650;display:none;align-items:center;justify-content:center;padding:18px;}
 .modal-bd.open{display:flex;}
 .modal{background:var(--blanc);border-radius:var(--r-l);width:100%;max-width:580px;max-height:92vh;display:flex;flex-direction:column;box-shadow:var(--ombre-l);animation:pop .22s cubic-bezier(.3,1.3,.6,1);}
@@ -796,7 +807,7 @@ tbody tr:hover{background:var(--bleu-pale);}
   <div class="sb-backdrop" id="sb-backdrop" onclick="toggleSidebar(false)"></div>
   <aside class="sidebar" id="sidebar">
     <div class="sb-brand"><img class="sb-icone" src="icon-180.png" alt="Sublime Toit" width="56" height="56"></div>
-    <div class="sb-head">
+    <div class="sb-head" onclick="openMonAppareil()" style="cursor:pointer" title="Verrouillage de cet appareil">
       <div class="sb-ava" id="sb-ava">–</div>
       <div class="sb-id">
         <b id="sb-name">—</b>
@@ -805,6 +816,10 @@ tbody tr:hover{background:var(--bleu-pale);}
     </div>
     <nav class="sb-nav" id="sb-nav"></nav>
     <button class="sb-save" id="sb-save" onclick="openMesDonnees()"></button>
+    <button class="sb-logout sb-verrou" id="sb-verrou" onclick="lireVerrou()?verrouiller():choisirCodeVerrou(false)">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <span>Verrouiller</span>
+    </button>
     <button class="sb-logout" onclick="doLogout()">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>
       <span>Déconnexion</span>
@@ -1214,6 +1229,7 @@ function suivreEtapes(){
   }
 }
 function saveStore(sansMarquer,sansPlanifier){
+  if(_appareilEfface)return;
   try{
     if(!sansMarquer){suivreEtapes();genererRelances();}
     suivreChangements(!sansMarquer);
@@ -1367,7 +1383,7 @@ const CLE_SYNC=STORE_KEY+'_synchro', CLE_SESSION=STORE_KEY+'_session';
 let SYNC={url:'',code:'',appareil:'',compte:null,empreinteCode:'',etag:'',envoye:'',dernier:'',erreur:'',photosServeur:null};
 try{Object.assign(SYNC,JSON.parse(localStorage.getItem(CLE_SYNC))||{});}catch(e){}
 SYNC.photosServeur=null;
-function garderSync(){try{const {photosServeur,...rest}=SYNC;localStorage.setItem(CLE_SYNC,JSON.stringify(rest));}catch(e){}}
+function garderSync(){if(_appareilEfface)return;try{const {photosServeur,...rest}=SYNC;localStorage.setItem(CLE_SYNC,JSON.stringify(rest));}catch(e){}}
 const synchroActive=()=>!!(SYNC.url&&SYNC.code);
 const normaliserUrl=u=>{u=String(u||'').trim().replace(/\/+$/,'');if(u&&!/^https?:\/\//i.test(u))u='https://'+u;return u;};
 async function empreinteCode(code){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('sublime|'+code));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
@@ -1376,8 +1392,10 @@ async function appelServeur(chemin,opts={},cfg){
   const c=cfg||SYNC,ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),opts.delai||25000);
   try{
     const r=await fetch(c.url+chemin,{method:opts.method||'GET',body:opts.body,signal:ctl.signal,cache:'no-store',
-      headers:Object.assign({'X-Code':c.code},opts.headers||{})});
-    if(r.status===401)throw Object.assign(new Error('code incorrect'),{code401:true});
+      headers:Object.assign({'X-Code':c.code},c.appareil?{'X-Appareil':c.appareil,'X-Appareil-Nom':nomAppareil()}:{},opts.headers||{})});
+    if(r.status===401){let j=null;try{j=await r.clone().json();}catch(e){}
+      if(j&&j.revoque&&c===SYNC){effacerAppareil();throw new Error('appareil déconnecté par la direction');}
+      throw Object.assign(new Error('code incorrect'),{code401:true});}
     if(r.status===429)throw new Error('trop d’essais, patientez quelques minutes');
     if(r.status===503){let m='serveur pas encore prêt';try{m=(await r.json()).erreur||m;}catch(e){}throw new Error(m);}
     if(!r.ok&&r.status!==304){let m='le serveur répond '+r.status;try{const j=await r.clone().json();if(j&&j.erreur)m=r.status===404&&j.erreur==='Inconnu'?'fonction absente du serveur (mettez à jour le Pi)':j.erreur;}catch(e){}throw new Error(m);}
@@ -1385,6 +1403,165 @@ async function appelServeur(chemin,opts={},cfg){
   }catch(e){if(e.name==='AbortError')throw new Error('le serveur ne répond pas (réseau ou Tailscale coupé ?)');if(e instanceof TypeError)throw Object.assign(new Error('serveur injoignable (Tailscale activé sur ce téléphone ?)'),{horsLigne:true});throw e;}
   finally{clearTimeout(t);}
 }
+
+/* ═══════════ SÉCURITÉ DE L'APPAREIL ═══════════
+   1. Verrouillage : code à 4-6 chiffres (et Face ID / Touch ID / empreinte si l'appareil le permet) à l'ouverture et
+      après quelques minutes sans utilisation. Le code est propre à l'appareil et n'est gardé que sous forme d'empreinte.
+      5 erreurs ou code oublié : le code personnel du serveur est redemandé.
+   2. Déconnexion à distance : la direction voit les appareils de chacun et peut en déconnecter un ; à sa prochaine
+      connexion au serveur, cet appareil efface toutes ses données et revient à l'écran de connexion. */
+function nomAppareil(){
+  const u=navigator.userAgent,app=/iPhone/.test(u)?'iPhone':/iPad/.test(u)||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1)?'iPad':/Android/.test(u)?'Android':/Macintosh/.test(u)?'Mac':/Windows/.test(u)?'PC Windows':'Appareil';
+  const nav=/Edg\//.test(u)?'Edge':/CriOS|Chrome\//.test(u)?'Chrome':/FxiOS|Firefox\//.test(u)?'Firefox':/Safari\//.test(u)?'Safari':'';
+  const appli=matchMedia('(display-mode: standalone)').matches||navigator.standalone?'appli':nav;
+  return (app+(appli?' ('+appli+')':'')).replace(/[^A-Za-z0-9 ._()-]/g,'');
+}
+let _appareilEfface=false;
+async function effacerAppareil(){
+  _appareilEfface=true;
+  try{Object.keys(localStorage).filter(k=>k.startsWith(STORE_KEY)).forEach(k=>localStorage.removeItem(k));}catch(e){}
+  try{indexedDB.deleteDatabase(PHOTO_DB);}catch(e){}
+  session=null;
+  document.body.innerHTML=`<div style="font-family:system-ui,sans-serif;max-width:420px;margin:80px auto;padding:0 24px;text-align:center;color:#1F2A37">
+    <div style="font-size:44px">🔒</div><h2 style="color:#0C508C">Appareil déconnecté</h2>
+    <p style="line-height:1.5">La direction a déconnecté cet appareil. Ses données ont été effacées.<br>Pour vous reconnecter, demandez un nouveau code à la direction.</p>
+    <button onclick="location.reload()" style="margin-top:16px;padding:12px 22px;border-radius:999px;border:0;background:#0C508C;color:#fff;font-weight:600;font-size:15px">Revenir à la connexion</button></div>`;
+}
+const CLE_VERROU=STORE_KEY+'_verrou',VERROU_DELAIS=[1,5,15,30];
+function lireVerrou(){try{return JSON.parse(localStorage.getItem(CLE_VERROU)||'null');}catch(e){return null;}}
+function garderVerrou(v){try{localStorage.setItem(CLE_VERROU,JSON.stringify(v));}catch(e){}}
+async function hacherPin(pin,sel){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sel+':'+pin));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),deb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function biometrieDispo(){try{return !!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());}catch(e){return false;}}
+let _verrouille=false,_derniereActivite=Date.now(),_cacheLe=0;
+['pointerdown','keydown','touchstart','wheel'].forEach(ev=>addEventListener(ev,()=>{_derniereActivite=Date.now();},{passive:true,capture:true}));
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='hidden')_cacheLe=Date.now();
+  else if(_cacheLe&&Date.now()-_cacheLe>delaiVerrou())verrouiller();
+});
+setInterval(()=>{if(document.visibilityState==='visible'&&Date.now()-_derniereActivite>delaiVerrou())verrouiller();},20000);
+function delaiVerrou(){const v=lireVerrou();return ((v&&VERROU_DELAIS.includes(v.delai))?v.delai:5)*60000;}
+/* Appelé à l'ouverture d'une session synchronisée : verrouille si un code existe, sinon demande d'en choisir un */
+function verrouAuDemarrage(){
+  if(!session||!synchroActive())return;
+  const v=lireVerrou();
+  if(v&&v.hash)verrouiller(true);else setTimeout(()=>choisirCodeVerrou(true),600);
+}
+function verrouiller(auDemarrage){
+  const v=lireVerrou();if(!session||!synchroActive()||!v||!v.hash||_verrouille)return;
+  _verrouille=true;
+  let o=document.getElementById('verrou');
+  if(!o){o=document.createElement('div');o.id='verrou';document.body.appendChild(o);}
+  o.innerHTML=`<div class="vr-boite"><img src="icon-180.png" alt="" class="vr-ico"><b>${esc(session.name)}</b><span class="vr-sous">Appli verrouillée</span>
+    <input id="vr-pin" type="password" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="6" placeholder="••••" onkeydown="if(event.key==='Enter')deverrouillerPin()" oninput="if(this.value.length>=(lireVerrou()||{}).long)deverrouillerPin()">
+    <div class="vr-err" id="vr-err"></div>
+    <button class="btn btn-primary btn-full" onclick="deverrouillerPin()">Déverrouiller</button>
+    ${v.bio?`<button class="btn btn-outline btn-full" style="margin-top:8px" onclick="deverrouillerBio()">${/iPhone|iPad|Macintosh/.test(navigator.userAgent)?'Face ID / Touch ID':'Empreinte / visage'}</button>`:''}
+    <a href="#" class="vr-oubli" onclick="event.preventDefault();codeOublie()">Code oublié ?</a></div>`;
+  o.classList.add('on');document.body.classList.add('verrouille');
+  setTimeout(()=>{const i=document.getElementById('vr-pin');if(i&&!v.bio)i.focus();},150);
+  if(v.bio&&!auDemarrage)setTimeout(deverrouillerBio,300);
+}
+function ouvrirVerrou(){_verrouille=false;_derniereActivite=Date.now();const o=document.getElementById('verrou');if(o){o.classList.remove('on');o.innerHTML='';}document.body.classList.remove('verrouille');}
+async function deverrouillerPin(){
+  const i=document.getElementById('vr-pin'),v=lireVerrou();if(!i||!v)return;
+  const pin=i.value.trim();if(!pin)return;
+  if(await hacherPin(pin,v.sel)===v.hash){v.essais=0;garderVerrou(v);ouvrirVerrou();return;}
+  v.essais=(v.essais||0)+1;garderVerrou(v);i.value='';
+  const e=document.getElementById('vr-err');
+  if(v.essais>=5){if(e)e.textContent='Trop d’erreurs : saisissez votre code personnel.';codeOublie();return;}
+  if(e)e.textContent=`Code incorrect (${5-v.essais} essai${5-v.essais>1?'s':''} restant${5-v.essais>1?'s':''})`;
+}
+async function deverrouillerBio(){
+  const v=lireVerrou();if(!v||!v.bio)return;
+  try{
+    await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:'public-key',id:deb64(v.bio)}],userVerification:'required',timeout:60000}});
+    v.essais=0;garderVerrou(v);ouvrirVerrou();
+  }catch(e){const x=document.getElementById('vr-err');if(x)x.textContent='Reconnaissance annulée : utilisez votre code.';const i=document.getElementById('vr-pin');if(i)i.focus();}
+}
+/* Code oublié ou trop d'erreurs : le code personnel (celui du serveur) est vérifié par le serveur, puis nouveau code */
+function codeOublie(){
+  const o=document.getElementById('verrou');if(!o)return;
+  o.querySelector('.vr-boite').innerHTML=`<img src="icon-180.png" alt="" class="vr-ico"><b>Code personnel</b><span class="vr-sous">Celui qui sert à vous connecter à l’appli</span>
+    <input id="vr-perso" type="password" autocomplete="current-password" placeholder="Code personnel" onkeydown="if(event.key==='Enter')verifierCodePerso()">
+    <div class="vr-err" id="vr-err"></div>
+    <button class="btn btn-primary btn-full" onclick="verifierCodePerso()">Valider</button>
+    <a href="#" class="vr-oubli" onclick="event.preventDefault();doLogoutVerrou()">Se déconnecter</a>`;
+  setTimeout(()=>{const i=document.getElementById('vr-perso');if(i)i.focus();},100);
+}
+async function verifierCodePerso(){
+  const i=document.getElementById('vr-perso'),e=document.getElementById('vr-err');if(!i)return;
+  if(i.value!==SYNC.code){if(e)e.textContent='Code incorrect.';i.value='';return;}
+  try{await appelServeur('/equipe',{delai:10000});}catch(x){if(x.code401){if(e)e.textContent='Code refusé par le serveur.';return;}}
+  try{localStorage.removeItem(CLE_VERROU);}catch(x){}
+  ouvrirVerrou();choisirCodeVerrou(true);
+}
+function doLogoutVerrou(){ouvrirVerrou();doLogout();}
+async function choisirCodeVerrou(obligatoire){
+  const bio=await biometrieDispo(),v=lireVerrou()||{};
+  openModal(obligatoire?'Protégez l’appli':'Code de verrouillage','Un code demandé à l’ouverture et après quelques minutes sans utilisation',`
+    <p class="muted" style="font-size:13px;line-height:1.55;margin-bottom:12px">L’appli contient les coordonnées de vos clients${session&&session.role==='direction'?', la trésorerie et le suivi RH':''}. Si ce téléphone est perdu ou prêté, ce code les protège. Il est propre à cet appareil.</p>
+    <div class="row2"><div class="field"><label>Nouveau code (4 à 6 chiffres)</label><input id="cv-1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password"></div>
+    <div class="field"><label>Confirmez le code</label><input id="cv-2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password"></div></div>
+    <div class="field"><label>Verrouiller après</label><select id="cv-delai">${VERROU_DELAIS.map(m=>`<option value="${m}" ${(v.delai||5)===m?'selected':''}>${m} minute${m>1?'s':''} sans utilisation</option>`).join('')}</select></div>
+    ${bio?`<label class="flex gap" style="align-items:center;font-size:14px;margin-top:6px"><input type="checkbox" id="cv-bio" ${v.bio||!v.hash?'checked':''}> Déverrouiller aussi avec Face ID, Touch ID ou l’empreinte</label>`:''}`,
+    `${obligatoire?'':'<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>'}<button class="btn btn-primary" onclick="enregistrerCodeVerrou()">Enregistrer</button>`);
+  const bd=document.getElementById('modal-bd');if(obligatoire&&bd)bd.dataset.obligatoire='1';
+}
+async function enregistrerCodeVerrou(){
+  const a=val('cv-1').trim(),b=val('cv-2').trim();
+  if(!/^\d{4,6}$/.test(a)){toast('Le code doit faire 4 à 6 chiffres.','⚠️');return;}
+  if(a!==b){toast('Les deux codes ne sont pas identiques.','⚠️');return;}
+  if(/^(\d)\1+$/.test(a)||'0123456789'.includes(a)||'9876543210'.includes(a)){toast('Code trop simple : évitez 0000, 1234…','⚠️');return;}
+  const sel=b64(crypto.getRandomValues(new Uint8Array(12))),ancien=lireVerrou()||{};
+  const v={hash:await hacherPin(a,sel),sel,long:a.length,delai:+val('cv-delai')||5,essais:0,bio:null};
+  const cb=document.getElementById('cv-bio');
+  if(cb&&cb.checked){
+    if(ancien.bio)v.bio=ancien.bio;
+    else try{
+      const cred=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:'Sublime Toit'},
+        user:{id:crypto.getRandomValues(new Uint8Array(16)),name:(session&&session.id)||'sublime',displayName:'Sublime Toit — '+((session&&session.name)||'')},
+        pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+        authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'discouraged'},timeout:60000}});
+      v.bio=b64(cred.rawId);
+    }catch(e){toast('Face ID / empreinte non activé : le code suffira.','ℹ️');}
+  }
+  garderVerrou(v);
+  const bd=document.getElementById('modal-bd');if(bd)delete bd.dataset.obligatoire;
+  closeModal();toast('Code de verrouillage enregistré.','🔒');
+}
+function openMonAppareil(){
+  if(!synchroActive())return;
+  const v=lireVerrou()||{};
+  openModal('Cet appareil',esc(nomAppareil()),`
+    <div class="sec-lbl">Verrouillage</div>
+    <p style="font-size:14px;margin-bottom:10px">${v.hash?`Code à ${v.long} chiffres · après ${v.delai||5} min sans utilisation${v.bio?' · Face ID / empreinte activé':''}`:'Aucun code : l’appli s’ouvre sans rien demander.'}</p>
+    <div class="flex gap" style="flex-wrap:wrap"><button class="btn btn-primary btn-sm" onclick="choisirCodeVerrou(false)">${v.hash?'Changer le code':'Choisir un code'}</button>
+    ${v.hash?'<button class="btn btn-outline btn-sm" onclick="closeModal();verrouiller()">🔒 Verrouiller maintenant</button>':''}</div>`,
+    '<button class="btn btn-ghost" onclick="closeModal()">Fermer</button>');
+}
+/* Direction : les appareils de chacun, déconnexion à distance */
+async function htmlAppareils(){
+  let L=[];try{L=(await (await appelServeur('/pf/appareils',{delai:10000})).json()).appareils||[];}catch(e){return `<p class="muted">Liste indisponible : ${esc(e.message)}</p>`;}
+  if(!L.length)return emptyMini('Aucun appareil enregistré pour l’instant : ils apparaissent dès leur prochaine connexion avec la nouvelle version.');
+  const quand=t=>{if(!t)return'—';const m=Math.round((Date.now()/1000-t)/60);return m<2?'à l’instant':m<60?'il y a '+m+' min':m<1440?'il y a '+Math.round(m/60)+' h':'il y a '+Math.round(m/1440)+' j';};
+  const par=new Map();for(const a of L){if(!par.has(a.compte))par.set(a.compte,[]);par.get(a.compte).push(a);}
+  return [...par.entries()].sort((a,b)=>String((teamMember(a[0])||{}).name||a[0]).localeCompare(String((teamMember(b[0])||{}).name||b[0]))).map(([cpt,A])=>`
+    <div class="sec-lbl" style="margin-top:12px">${esc((teamMember(cpt)||{}).name||cpt)}</div>
+    ${A.sort((a,b)=>(b.vu||0)-(a.vu||0)).map(a=>`<div class="flex gap" style="align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--trait)">
+      <div><div class="t-main">${esc(a.nom||'Appareil')}${a.id===SYNC.appareil?' <span class="chip chip-vert" style="font-size:10.5px">cet appareil</span>':''}</div>
+        <div class="t-sub">${a.revoque?`Déconnecté le ${fmtDate(new Date(a.revoque*1000).toISOString())}`:'Dernière connexion '+quand(a.vu)}</div></div>
+      ${a.revoque?`<button class="btn btn-ghost btn-sm" onclick="actionAppareil('${a.id}','retablir')">Annuler</button>`
+        :a.id===SYNC.appareil?'':`<button class="btn btn-outline btn-sm" style="color:var(--rouge)" onclick="actionAppareil('${a.id}','deconnecter','${esc(a.nom||'cet appareil')}','${esc((teamMember(cpt)||{}).name||cpt)}')">Déconnecter</button>`}
+    </div>`).join('')}`).join('');
+}
+function actionAppareil(id,act,nom,qui){
+  const go2=async()=>{try{await appelServeur('/pf/appareils/'+id+'/'+act,{method:'POST',body:'{}',headers:{'Content-Type':'application/json'}});
+    toast(act==='deconnecter'?'Appareil déconnecté : il sera effacé à sa prochaine connexion.':'Déconnexion annulée.','✓');majAppareils();}catch(e){toast(e.message,'⚠️');}};
+  if(act!=='deconnecter')return go2();
+  confirmModal('Déconnecter cet appareil ?',`${nom} de ${qui} : à sa prochaine connexion au serveur, l’appli y effacera toutes ses données et reviendra à l’écran de connexion.<br><br>Si l’appareil est perdu ou volé, changez aussi le code personnel de ${qui} sur le Pi.`,go2,'Déconnecter',true);
+}
+async function majAppareils(){const z=document.getElementById('liste-appareils');if(z)z.innerHTML=await htmlAppareils();}
 
 /* ── Écran de connexion ── */
 function renderConnexionServeur(){
@@ -1450,7 +1627,7 @@ function ouvrirSessionServeur(horsLigne){
   if(!m)return erreurLogin('Compte introuvable dans l’équipe : reconnectez-vous avec le réseau.');
   try{localStorage.setItem(CLE_SESSION,m.id);}catch(e){}
   setVal('ls-code','');
-  loginById(m.id);
+  loginById(m.id);verrouAuDemarrage();
   if(horsLigne)toast('Hors réseau : la synchro reprendra dès que possible.','📴');
   synchroniser();
 }
@@ -1459,7 +1636,7 @@ function reprendreSession(){
   if(!synchroActive())return false;
   let id='';try{id=localStorage.getItem(CLE_SESSION)||'';}catch(e){}
   if(!id||!teamMember(id))return false;
-  loginById(id);setTimeout(()=>synchroniser(),300);return true;
+  loginById(id);verrouAuDemarrage();setTimeout(()=>synchroniser(),300);return true;
 }
 
 /* ── L'équipe = les comptes du serveur ── */
@@ -5510,8 +5687,11 @@ VIEWS.equipe=function(){
           ${t.id===session.id?'<button class="ic-btn" style="width:32px;height:32px" disabled title="Vous ne pouvez pas vous supprimer">'+icon('lock',15)+'</button>':`<button class="ic-btn danger" style="width:32px;height:32px" onclick="deleteMember('${t.id}')" title="Supprimer">${icon('trash',15)}</button>`}
         </td>`:''}
       </tr>`).join('')}
-    </tbody></table></div></div></div>`;
+    </tbody></table></div></div></div>
+    ${isDir&&synchroActive()?`<div class="card" style="margin-top:16px"><div class="card-hd"><div><h3>Appareils connectés</h3><div class="sub">Téléphones et ordinateurs reliés au serveur — déconnexion à distance en cas de perte ou de départ</div></div></div>
+      <div class="card-bd" id="liste-appareils"><p class="muted">Chargement…</p></div></div>`:''}`;
 };
+VIEW_AFTER.equipe=function(){majAppareils();};
 function openTeamForm(id){
   const m=id?teamMember(id):null;
   const body=`<div class="field"><label>Nom complet *</label><input id="tm-nom" value="${m?esc(m.name):''}" placeholder="Prénom Nom"></div>
@@ -5973,7 +6153,7 @@ function fmtDate(iso){if(!iso)return'—';const d=new Date(iso+(iso.length<=10?'
 function fmtDateTime(ts){const d=new Date(ts);return d.toLocaleDateString('fr-FR',{day:'2-digit',month:'short'})+' '+d.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});}
 /* Trésorerie */
 function toast(msg,ic){
-  const s=document.getElementById('toast-stack');
+  const s=document.getElementById('toast-stack');if(!s)return;
   const t=document.createElement('div');t.className='toast';
   t.innerHTML=`<span class="t-dot"></span><span>${esc(msg)}</span>`;
   s.appendChild(t);requestAnimationFrame(()=>t.classList.add('show'));
@@ -5982,6 +6162,7 @@ function toast(msg,ic){
 
 /* ─────────── Modale ─────────── */
 function openModal(title,sub,bodyHTML,footHTML,large){
+  delete document.getElementById('modal-bd').dataset.obligatoire;
   document.getElementById('modal-title').textContent=title;
   document.getElementById('modal-sub').textContent=sub||'';
   document.getElementById('modal-body').innerHTML=bodyHTML||'';
@@ -5989,7 +6170,11 @@ function openModal(title,sub,bodyHTML,footHTML,large){
   document.getElementById('modal').classList.toggle('modal-lg',!!large);
   document.getElementById('modal-bd').classList.add('open');
 }
-function closeModal(){document.getElementById('modal-bd').classList.remove('open');}
+function closeModal(){
+  const bd=document.getElementById('modal-bd');
+  if(bd.dataset.obligatoire){if(!(lireVerrou()||{}).hash){toast('Choisissez d’abord votre code de verrouillage.','🔒');return;}delete bd.dataset.obligatoire;}
+  bd.classList.remove('open');
+}
 
 /* Confirmation intégrée (remplace le confirm() natif, parfois bloqué) */
 let _confirmCb=null;
