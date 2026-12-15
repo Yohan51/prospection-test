@@ -3,8 +3,8 @@
    - Polices, Leaflet et fonds de carte déjà vus : gardés sur l'appareil.
    - La synchro avec le serveur du bureau, les adresses et les itinéraires ne passent pas par ici :
      les saisies restent sur l'appareil et partent au retour du réseau. */
-const VERSION = 'pf-ptest-v1'; // COPIE DE TEST
-const COQUILLE = ['./', './index.html', './lib/pdfjs/pdf.min.js', './lib/pdfjs/pdf.worker.min.js',
+const VERSION = 'pf-ptest-v2'; // COPIE DE TEST
+const COQUILLE = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './favicon-32.png', './lib/pdfjs/pdf.min.js', './lib/pdfjs/pdf.worker.min.js',
   './carte/', './carte/index.html', './carte/leaflet.js', './carte/leaflet.css', './carte/manifest.webmanifest', './carte/icon-180.png', './carte/icon-512.png'];
 const EXTERNES = 'pf-ptest-externes', TUILES = 'pf-ptest-tuiles', MAX_TUILES = 1500;
 
