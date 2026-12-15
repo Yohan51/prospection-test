@@ -1215,7 +1215,7 @@ function suivreEtapes(){
 }
 function saveStore(sansMarquer,sansPlanifier){
   try{
-    if(!sansMarquer)suivreEtapes();
+    if(!sansMarquer){suivreEtapes();genererRelances();}
     suivreChangements(!sansMarquer);
     const cols={};for(const col in COLS)cols[col]=COLS[col]().map(r=>r);
     localStorage.setItem(STORE_KEY,JSON.stringify(Object.assign(cols,{PILOTAGE,JOURNAL,STAGES,DASH,SUPPR,MAJ_GLOBAL,MIGR,v:3,_demoRolesV2:_demoRolesMigrated}),remplPhotos));
@@ -1558,7 +1558,8 @@ function appliquerPerimetre(p){
     const moi=String(p.journalDe).trim().toLowerCase(),av=JOURNAL.length;
     JOURNAL=JOURNAL.filter(x=>String(x.who||'').trim().toLowerCase()===moi);n+=av-JOURNAL.length;
   }
-  if(PILOTAGE&&Object.keys(PILOTAGE).some(k=>k!=='rgpd')){PILOTAGE=PILOTAGE.rgpd?{rgpd:PILOTAGE.rgpd}:{};n++;}
+  if(PILOTAGE&&Object.keys(PILOTAGE).some(k=>!['rgpd','relances'].includes(k))){const g={};for(const k of ['rgpd','relances'])if(PILOTAGE[k])g[k]=PILOTAGE[k];PILOTAGE=g;n++;}
+  MAJ_GLOBAL.PILOTAGE=0;   /* trésorerie retirée : si la direction se connecte un jour sur cet appareil, elle la recevra en entier */
   if(n){oublierEmpreintes();suivreChangements(false);}
   return n;
 }
@@ -1622,6 +1623,9 @@ function synchroniser(manuel){
       let recus=0;
       if(r.status!==304){
         const j=await r.json();
+        /* Appareil où un compte non-direction s'est connecté avant : la trésorerie y a été retirée. Pour la direction,
+           on la redemande en entier au lieu de garder la copie vide (qui ne doit jamais repartir vers les autres). */
+        if(session.role==='direction'&&!Object.keys(PILOTAGE||{}).some(k=>!['rgpd','relances'].includes(k)))MAJ_GLOBAL.PILOTAGE=0;
         if(j.perimetre)recus+=appliquerPerimetre(j.perimetre);
         for(const a of j.appareils||[])if(a&&a.etat&&a.etat.app==='sublime-toit')recus+=fusionnerEtat(a.etat);
         SYNC.etag=r.headers.get('ETag')||'';
@@ -5556,6 +5560,7 @@ VIEWS.reglages=function(){
         ${synchroActive()?'':`<button class="btn btn-outline" onclick="resetData()">Recharger les données de démo</button>`}
       </div>
     </div></div>
+    ${carteRelances()}
     ${carteRgpd()}
     <div class="card"><div class="card-hd"><div><h3>Journal d'activité</h3><div class="sub">Traçabilité des actions</div></div></div>
       <div class="card-bd flush">${journalList(30)}</div></div>`;
@@ -5592,6 +5597,75 @@ async function listeRgpd(){
   const portesAE=carte?carte.aEcheance.filter(p=>{const l=parPorte.get(p.id);return !l||idsLeads.has(l.id)||l.anonymise;}):[];
   for(const x of leads)if(x.l.porteId&&carte&&!portesAE.some(p=>p.id===x.l.porteId)&&carte.dernier[x.l.porteId]!==undefined)portesAE.push({id:x.l.porteId,dernier:x.dernier,adresse:x.l.adresse||'',nom:x.l.nom,suitFiche:true});
   return {mois,limite,leads,portes:portesAE,carteLue:!!carte};
+}
+/* ── Relances automatiques ──
+   Quand un prospect passe en « Devis envoyé » ou « R2 réalisé », une tâche « Relancer » est prévue pour son commercial
+   (J+délai). Cochée et toujours rien de neuf : la suivante est prévue (intervalle), jusqu'au nombre maximum.
+   Le prospect change d'étape (signé, perdu, négo…) : les relances en attente de cette série disparaissent.
+   Identifiants fixes (prospect + étape + date d'entrée + rang) : tous les appareils créent la même tâche, sans doublon ;
+   une relance supprimée à la main arrête la série. Réglage commun à l'équipe (PILOTAGE.relances), direction seulement. */
+const RELANCE_ETAPES={devis:{cle:'devis',lib:'Relancer le devis'},r2_fait:{cle:'r2',lib:'Relancer après le R2'}};
+function reglageRelances(){
+  const r=(PILOTAGE&&PILOTAGE.relances)||{},n=(v,d,min,max)=>Number.isFinite(+v)&&+v>=min&&+v<=max?Math.round(+v):d;
+  return {actif:r.actif!==false,devis:n(r.devis,7,1,60),r2:n(r.r2,3,1,60),intervalle:n(r.intervalle,7,1,60),max:n(r.max,3,1,6)};
+}
+function ajouterJours(iso,j){const d=new Date(iso.slice(0,10)+'T12:00:00');d.setDate(d.getDate()+j);return agIso(d);}
+let _relEnCours=false;
+function genererRelances(){
+  if(_relEnCours||!session||!['direction','commercial'].includes(session.role))return 0;
+  _relEnCours=true;let n=0;
+  try{
+    const R=reglageRelances(),auj=todayISO(),supprimes=new Set((SUPPR||[]).filter(x=>x.col==='TACHES').map(x=>String(x.id)));
+    const auto=TACHES.filter(t=>t.auto==='relance');
+    /* 1. Relances en attente devenues sans objet (le prospect a changé d'étape, ou réglage coupé) */
+    for(const t of auto){
+      if(t.fait)continue;
+      const l=LEADS.find(x=>x.id===t.leadId);
+      if(l&&(!R.actif||l.anonymise||t.serie!==serieRelance(l)))   /* prospect absent de cet appareil : on n'y touche pas */
+        {const i=TACHES.indexOf(t);if(i>=0){TACHES.splice(i,1);n++;}}
+    }
+    if(!R.actif)return n;
+    /* 2. Prochaine relance de chaque série */
+    const leads=session.role==='direction'?LEADS:myLeads();
+    for(const l of leads){
+      const e=RELANCE_ETAPES[l.stage];if(!e||l.anonymise||!l.etapeDepuis)continue;
+      const serie=serieRelance(l),base=String(l.etapeDepuis).slice(0,10),delai=e.cle==='devis'?R.devis:R.r2;
+      const faites=TACHES.filter(t=>t.auto==='relance'&&t.serie===serie).sort((a,b)=>a.rang-b.rang);
+      const id=k=>'trel-'+l.id+'-'+e.cle+'-'+base.replace(/-/g,'')+'-'+k;
+      let stop=false;for(let k=1;k<=R.max;k++)if(supprimes.has(id(k)))stop=true;   /* supprimée à la main : on arrête */
+      if(stop)continue;
+      const der=faites[faites.length-1];
+      if(der&&!der.fait)continue;                                     /* une relance attend déjà */
+      const rang=faites.length+1;if(rang>R.max)continue;
+      let quand=der?ajouterJours(der.faitLe||auj,R.intervalle):ajouterJours(base,delai);
+      if(!der&&ajouterJours(base,delai+R.intervalle*(R.max-1)+7)<auj)continue;   /* série trop ancienne (avant la mise en place) */
+      if(quand<auj)quand=auj;
+      TACHES.push({id:id(rang),titre:`${e.lib} — ${l.nom}`,note:`Relance ${rang}/${R.max} · ${e.cle==='devis'?'devis envoyé':'R2 réalisé'} le ${fmtDate(base)}`,
+        date:quand,heure:'',pour:l.commercialId||session.id,par:'auto',leadId:l.id,fait:false,faitLe:'',creeLe:new Date().toISOString(),
+        auto:'relance',serie,rang});
+      n++;
+    }
+  }finally{_relEnCours=false;}
+  return n;
+}
+function serieRelance(l){const e=RELANCE_ETAPES[l.stage];return e&&l.etapeDepuis?l.id+'-'+e.cle+'-'+String(l.etapeDepuis).slice(0,10):'';}
+function changerRelances(ch){
+  if(!session||session.role!=='direction')return;
+  PILOTAGE.relances=Object.assign(reglageRelances(),ch,{par:session.name,le:todayISO()});
+  logAct(ch.actif===false?'Relances automatiques coupées':ch.actif===true?'Relances automatiques activées':'Délais de relance modifiés','');
+  saveStore();go('reglages');
+}
+function carteRelances(){
+  if(!session||session.role!=='direction')return'';
+  const R=reglageRelances(),champ=(k,lib)=>`<div class="field" style="margin:0"><label>${lib}</label><input type="number" min="1" max="${k==='max'?6:60}" value="${R[k]}" onchange="changerRelances({${k}:+this.value})" style="max-width:90px"></div>`;
+  return `<div class="card"><div class="card-hd"><div><h3>Relances automatiques</h3><div class="sub">Une tâche « Relancer » pour le commercial, dans sa journée</div></div>
+      <span class="chip ${R.actif?'chip-vert':'chip-gris'}">${R.actif?'Activées':'Coupées'}</span></div>
+    <div class="card-bd">
+      <p class="muted" style="font-size:13px;line-height:1.6;margin-bottom:12px">Après un <b>devis envoyé</b> ou un <b>R2 réalisé</b>, une relance est prévue au bout du délai choisi. Une fois cochée, si le prospect n’a pas changé d’étape, la suivante est prévue après l’intervalle, jusqu’au nombre maximum. Dès que le prospect avance (négo, signé) ou est perdu, les relances en attente disparaissent.</p>
+      <div class="flex gap" style="flex-wrap:wrap;align-items:flex-end">
+        ${champ('devis','Après devis (jours)')}${champ('r2','Après R2 (jours)')}${champ('intervalle','Puis tous les (jours)')}${champ('max','Relances max.')}
+        ${R.actif?`<button class="btn btn-outline" onclick="changerRelances({actif:false})">Couper</button>`:`<button class="btn btn-primary" onclick="changerRelances({actif:true})">Activer</button>`}
+      </div></div></div>`;
 }
 function carteRgpd(){
   if(!session||session.role!=='direction')return'';
@@ -6132,7 +6206,7 @@ function ligneTache(t,avecQui){
   return `<div class="tc-l${t.fait?' fait':''}">
     <span class="tc-c${t.fait?' on':''}" role="checkbox" aria-checked="${!!t.fait}" onclick="cocherTache('${t.id}')">${t.fait?'✓':''}</span>
     <div style="flex:1;min-width:0"><div class="tc-t" onclick="openTache('${t.id}')">${esc(t.titre)}</div>
-      <div class="tc-s">${t.date?`<span style="${retard?'color:var(--rouge);font-weight:600':''}">${retard?'En retard · ':''}${esc(libelleEcheance(t))}</span>`:''}${t.reports?` <span title="Reportée ${t.reports} fois">· ↻${t.reports}</span>`:''}${l?`${t.date?' · ':''}<a href="#" onclick="event.preventDefault();openLeadDetail(${l.id})">${esc(l.nom)}</a>`:''}${qui?` · ${esc(qui.name)}`:''}${t.note?` · ${esc(t.note.slice(0,80))}${t.note.length>80?'…':''}`:''}</div>
+      <div class="tc-s">${t.date?`<span style="${retard?'color:var(--rouge);font-weight:600':''}">${retard?'En retard · ':''}${esc(libelleEcheance(t))}</span>`:''}${t.auto==='relance'?` <span class="chip chip-bleu" style="font-size:10.5px;padding:1px 7px" title="Tâche créée automatiquement">Relance ${t.rang||''}</span>`:''}${t.reports?` <span title="Reportée ${t.reports} fois">· ↻${t.reports}</span>`:''}${l?`${t.date?' · ':''}<a href="#" onclick="event.preventDefault();openLeadDetail(${l.id})">${esc(l.nom)}</a>`:''}${qui?` · ${esc(qui.name)}`:''}${t.note?` · ${esc(t.note.slice(0,80))}${t.note.length>80?'…':''}`:''}</div>
       ${!t.fait&&t.date&&t.date<=todayISO()?`<div class="flex gap" style="margin-top:6px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="reporterTache('${t.id}',1)">→ Demain</button><button class="btn btn-ghost btn-sm" onclick="openReport('${t.id}')">📅 Autre date…</button></div>`:''}</div>
   </div>`;
 }

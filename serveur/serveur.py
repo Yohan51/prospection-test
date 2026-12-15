@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.17.1'
+VERSION = '1.18.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -242,7 +242,7 @@ def etat_pour(c, e, vis):
         if k in COLS_PF:
             out[k] = [masquer(role, k, r) for r in (x or []) if isinstance(r, dict) and str(r.get('id')) in vis[k]]
         elif k == 'PILOTAGE':
-            out[k] = {'rgpd': x['rgpd']} if isinstance(x, dict) and 'rgpd' in x else {}
+            out[k] = {g: x[g] for g in ('rgpd', 'relances') if isinstance(x, dict) and g in x}
         elif k == 'JOURNAL':
             out[k] = [j for j in (x or []) if isinstance(j, dict) and str(j.get('who', '')).strip().lower() == nom_de(c)]
         elif k in ('smsAFaire', 'agendaRdv'):
