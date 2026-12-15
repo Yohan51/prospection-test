@@ -1844,7 +1844,7 @@ const DASH_WIDGETS={
   funnel:{title:'Tunnel de conversion',roles:['direction','commercial'],render:()=>wFunnel()},
   perf_com:{title:'Performance par commercial',roles:['direction'],render:()=>wPerf()},
   prochains_rdv:{title:'Prochains RDV',roles:['direction','commercial'],render:()=>wProchainsRdv()},
-  a_relancer:{title:'À relancer (devis / négo)',roles:['direction','commercial'],render:()=>wARelancer()},
+  a_relancer:{title:'Relances prévues',roles:['direction','commercial'],render:()=>wARelancer()},
   a_traiter:{title:'À traiter en priorité',roles:['direction','commercial'],render:()=>wATraiter()},
   chantiers_suivi:{title:'Chantiers à suivre',roles:['direction','technique'],render:()=>wChantiersSuivi()},
   journal:{title:'Activité récente',roles:['direction','technique'],render:()=>wJournal()},
@@ -2015,10 +2015,11 @@ function wProchainsRdv(){
 }
 /* À relancer */
 function wARelancer(){
-  const leads=dashLeads().filter(l=>['devis','nego'].includes(l.stage)).sort((a,b)=>joursSansNouvelles(b)-joursSansNouvelles(a));
-  const rows=leads.slice(0,7).map(l=>{const j=joursSansNouvelles(l);
-    return `<tr onclick="openLeadDetail(${l.id})" style="cursor:pointer"><td><div class="t-main">${esc(l.nom)}</div><div class="t-sub">${esc(l.ville||'')}</div></td><td><span class="chip ${stageChipCls(l.stage)}"><span class="dot"></span>${esc(stage(l.stage).label)}</span></td><td class="right money">${fmtMoney(l.montant)}</td><td class="right ${j!=null&&j>=14?'down':'muted'}" style="font-size:12px">${j!=null?'il y a '+j+' j':'—'}</td></tr>`;}).join('');
-  return cardFlush('À relancer','Devis et négociations en attente',rows?`<div class="tbl-wrap"><table><tbody>${rows}</tbody></table></div>`:emptyMini('Aucune relance en attente.'));
+  const auj=todayISO(),moi=dashIsCom()?session.id:null;
+  const L=TACHES.filter(t=>t.auto==='relance'&&!t.fait&&(!moi||t.pour===moi)).sort((a,b)=>(a.date||'').localeCompare(b.date||''));
+  const rows=L.slice(0,8).map(t=>{const l=LEADS.find(x=>x.id===t.leadId);if(!l)return'';const qui=!moi&&teamMember(t.pour);
+    return `<tr onclick="openLeadDetail(${l.id})" style="cursor:pointer"><td><div class="t-main">${esc(l.nom)}</div><div class="t-sub">${esc(stage(l.stage).label)}${qui?' · '+esc(qui.name):''}</div></td><td class="right money">${fmtMoney(l.montant)}</td><td class="right ${t.date<auj?'down':'muted'}" style="font-size:12px;white-space:nowrap">${t.date<=auj?(t.date<auj?'en retard':'aujourd’hui'):fmtDate(t.date)}</td></tr>`;}).join('');
+  return cardFlush('Relances prévues','Devis envoyés et R2 réalisés',rows?`<div class="tbl-wrap"><table><tbody>${rows}</tbody></table></div>`:emptyMini('Aucune relance prévue.'));
 }
 /* À traiter en priorité */
 function wATraiter(){
@@ -4088,7 +4089,7 @@ function renderAgenda(){
     <div class="ag-tete"><div class="ag-gout"></div>${cols.map(c=>`<div class="ag-jt${c.iso===auj?' auj':''}${c.iso<auj?' passe':''}" onclick="AG.ref=agJour('${c.iso}');agVue('jour')">
       <span class="ag-js">${c.j.toLocaleDateString('fr-FR',{weekday:'short'}).replace('.','')}</span><span class="ag-jn">${c.j.getDate()}</span>
       <span class="ag-jl">${c.liste.length?c.liste.length+' RDV':c.iso<auj?'':c.occupe?'':'libre'}</span></div>`).join('')}</div>
-    ${cols.some(c=>c.rp.length||c.pjour.length||c.tj.length)?`<div class="ag-rappels"><div class="ag-gout ag-gl">Journée</div>${cols.map(c=>`<div class="ag-rc">${c.pjour.map(x=>{const qui=session.role==='direction'&&x.pour!==session.id?teamMember(x.pour):null;return `<button class="ag-rp ag-rp-perso" style="--c:${qui?agCouleur(x.pour):'#7A8794'}" onclick="agOuvrirPerso('${x.id}')" title="${esc(x.titre)}">${x.prive?'🔒 ':''}${qui?esc(qui.name.split(' ')[0])+' · ':''}${esc(x.titre)}</button>`;}).join('')}${c.rp.map(x=>`<button class="ag-rp" onclick="openLeadDetail(${x.l.id})" title="${esc(x.c.texte||'')}">📞 ${esc(x.l.nom)}</button>`).join('')}${c.tj.map(t=>`<button class="ag-rp ag-rp-tache${t.fait?' fait':''}${!t.fait&&t.date<auj?' retard':''}" onclick="openTache('${t.id}')" title="${esc(t.titre)}">${t.fait?'☑':'☐'} ${t.heure?esc(t.heure)+' ':''}${session.role==='direction'&&t.pour!==session.id&&teamMember(t.pour)?esc(teamMember(t.pour).name.split(' ')[0])+' · ':''}${esc(t.titre)}</button>`).join('')}</div>`).join('')}</div>`:''}
+    ${cols.some(c=>c.rp.length||c.pjour.length||c.tj.length)?`<div class="ag-rappels"><div class="ag-gout ag-gl">Journée</div>${cols.map(c=>`<div class="ag-rc">${c.pjour.map(x=>{const qui=session.role==='direction'&&x.pour!==session.id?teamMember(x.pour):null;return `<button class="ag-rp ag-rp-perso" style="--c:${qui?agCouleur(x.pour):'#7A8794'}" onclick="agOuvrirPerso('${x.id}')" title="${esc(x.titre)}">${x.prive?'🔒 ':''}${qui?esc(qui.name.split(' ')[0])+' · ':''}${esc(x.titre)}</button>`;}).join('')}${c.rp.map(x=>`<button class="ag-rp" onclick="openLeadDetail(${x.l.id})" title="${esc(x.c.texte||'')}">📞 ${esc(x.l.nom)}</button>`).join('')}${c.tj.map(t=>`<button class="ag-rp ag-rp-tache${t.fait?' fait':''}${!t.fait&&t.date<auj?' retard':''}" onclick="ouvrirTache('${t.id}')" title="${esc(t.titre)}">${t.fait?'☑':'☐'} ${t.heure?esc(t.heure)+' ':''}${session.role==='direction'&&t.pour!==session.id&&teamMember(t.pour)?esc(teamMember(t.pour).name.split(' ')[0])+' · ':''}${esc(t.titre)}</button>`).join('')}</div>`).join('')}</div>`:''}
     <div class="ag-corps" id="ag-corps">
       <div class="ag-gout">${heures.map(h=>`<div class="ag-hl"><span>${h}h</span></div>`).join('')}</div>
       ${cols.map(c=>`<div class="ag-col${c.iso===auj?' auj':''}${c.iso<auj?' passe':''}" data-iso="${c.iso}" onclick="agCreneau(event,'${c.iso}',${h0},${H})">
@@ -5613,6 +5614,7 @@ function ajouterJours(iso,j){const d=new Date(iso.slice(0,10)+'T12:00:00');d.set
 let _relEnCours=false;
 function genererRelances(){
   if(_relEnCours||!session||!['direction','commercial'].includes(session.role))return 0;
+  try{commentairesActifs;rappelEnCours;}catch(e){return 0;}       /* appelé avant la fin du chargement du script */
   _relEnCours=true;let n=0;
   try{
     const R=reglageRelances(),auj=todayISO(),supprimes=new Set((SUPPR||[]).filter(x=>x.col==='TACHES').map(x=>String(x.id)));
@@ -5636,9 +5638,12 @@ function genererRelances(){
       if(stop)continue;
       const der=faites[faites.length-1];
       if(der&&!der.fait)continue;                                     /* une relance attend déjà */
+      if(rappelEnCours(l))continue;                                   /* un rappel daté est déjà noté sur la fiche */
       const rang=faites.length+1;if(rang>R.max)continue;
       let quand=der?ajouterJours(der.faitLe||auj,R.intervalle):ajouterJours(base,delai);
       if(!der&&ajouterJours(base,delai+R.intervalle*(R.max-1)+7)<auj)continue;   /* série trop ancienne (avant la mise en place) */
+      const nouvelle=String(derniereNouvelle(l)||'').slice(0,10);           /* commentaire ou relance depuis : on repart de là */
+      if(nouvelle&&nouvelle>base){const q2=ajouterJours(nouvelle,der?R.intervalle:delai);if(q2>quand)quand=q2;}
       if(quand<auj)quand=auj;
       TACHES.push({id:id(rang),titre:`${e.lib} — ${l.nom}`,note:`Relance ${rang}/${R.max} · ${e.cle==='devis'?'devis envoyé':'R2 réalisé'} le ${fmtDate(base)}`,
         date:quand,heure:'',pour:l.commercialId||session.id,par:'auto',leadId:l.id,fait:false,faitLe:'',creeLe:new Date().toISOString(),
@@ -6201,14 +6206,48 @@ function libelleEcheance(t){
   const j=t.date===auj?'Aujourd’hui':t.date===dem?'Demain':new Date(t.date+'T12:00').toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'});
   return j+(t.heure?' à '+t.heure.replace(':','h'):'');
 }
-function ligneTache(t,avecQui){
-  const l=t.leadId?LEADS.find(x=>x.id===t.leadId):null,qui=avecQui&&teamMember(t.pour),retard=!t.fait&&t.date&&t.date<todayISO();
+/* Clic sur une tâche liée à un client : sa fiche (commentaires, historique…). Sans client : la tâche elle-même. */
+function ouvrirTache(id){
+  const t=TACHES.find(x=>x.id===id),l=t&&t.leadId?LEADS.find(x=>x.id===t.leadId):null;
+  if(l)openLeadDetail(l.id);else openTache(id);
+}
+function ligneTache(t,avecQui,dansFiche){
+  const l=t.leadId?LEADS.find(x=>x.id===t.leadId):null,qui=avecQui&&teamMember(t.pour),auj=todayISO(),retard=!t.fait&&t.date&&t.date<auj,du=!t.fait&&t.date&&t.date<=auj;
+  const rel=t.auto==='relance',ouvrir=dansFiche||!l?`openTache('${t.id}')`:`ouvrirTache('${t.id}')`;
+  const tel=l?String(l.tel||'').replace(/[^+\d]/g,''):'';
+  const infos=[
+    t.date?`<span style="${retard?'color:var(--rouge);font-weight:600':''}">${retard?'En retard · ':''}${esc(libelleEcheance(t))}</span>`:'',
+    rel?`<span class="chip chip-bleu" style="font-size:10.5px;padding:1px 7px">Relance ${t.rang||''}${reglageRelances().max?'/'+reglageRelances().max:''}</span>`:'',
+    t.reports?`<span title="Reportée ${t.reports} fois">↻${t.reports}</span>`:'',
+    l&&!rel&&!dansFiche?`<a href="#" onclick="event.preventDefault();openLeadDetail(${l.id})">${esc(l.nom)}</a>`:'',
+    rel&&l?esc(stage(l.stage).label)+(l.montant?' · '+fmtMoney(l.montant)+' HT':''):'',
+    qui?esc(qui.name):'',
+    !rel&&t.note?esc(t.note.slice(0,80))+(t.note.length>80?'…':''):''
+  ].filter(Boolean).join(' · ');
+  const actions=!du?'':rel&&l
+    ?`${telSmsPf(l.tel)?`<button class="btn btn-primary btn-sm" onclick="relanceTache('${t.id}','SMS')">💬 SMS de relance</button>`:''}
+      ${tel?`<a class="btn btn-outline btn-sm" href="tel:${esc(tel)}" onclick="relanceTache('${t.id}','appel',true)">📞 Appeler</a>`:''}
+      <button class="btn btn-outline btn-sm" onclick="relanceTache('${t.id}','appel')">✓ Relancé</button>
+      <button class="btn btn-ghost btn-sm" onclick="reporterTache('${t.id}',1)">→ Demain</button>`
+    :`<button class="btn btn-outline btn-sm" onclick="reporterTache('${t.id}',1)">→ Demain</button><button class="btn btn-ghost btn-sm" onclick="openReport('${t.id}')">📅 Autre date…</button>`;
   return `<div class="tc-l${t.fait?' fait':''}">
     <span class="tc-c${t.fait?' on':''}" role="checkbox" aria-checked="${!!t.fait}" onclick="cocherTache('${t.id}')">${t.fait?'✓':''}</span>
-    <div style="flex:1;min-width:0"><div class="tc-t" onclick="openTache('${t.id}')">${esc(t.titre)}</div>
-      <div class="tc-s">${t.date?`<span style="${retard?'color:var(--rouge);font-weight:600':''}">${retard?'En retard · ':''}${esc(libelleEcheance(t))}</span>`:''}${t.auto==='relance'?` <span class="chip chip-bleu" style="font-size:10.5px;padding:1px 7px" title="Tâche créée automatiquement">Relance ${t.rang||''}</span>`:''}${t.reports?` <span title="Reportée ${t.reports} fois">· ↻${t.reports}</span>`:''}${l?`${t.date?' · ':''}<a href="#" onclick="event.preventDefault();openLeadDetail(${l.id})">${esc(l.nom)}</a>`:''}${qui?` · ${esc(qui.name)}`:''}${t.note?` · ${esc(t.note.slice(0,80))}${t.note.length>80?'…':''}`:''}</div>
-      ${!t.fait&&t.date&&t.date<=todayISO()?`<div class="flex gap" style="margin-top:6px;flex-wrap:wrap"><button class="btn btn-outline btn-sm" onclick="reporterTache('${t.id}',1)">→ Demain</button><button class="btn btn-ghost btn-sm" onclick="openReport('${t.id}')">📅 Autre date…</button></div>`:''}</div>
+    <div style="flex:1;min-width:0"><div class="tc-t" onclick="${ouvrir}">${esc(t.titre)}</div>
+      ${infos?`<div class="tc-s">${infos}</div>`:''}
+      ${actions?`<div class="flex gap" style="margin-top:6px;flex-wrap:wrap">${actions}</div>`:''}</div>
+    ${!dansFiche&&l?`<button class="btn btn-ghost btn-sm" style="align-self:flex-start;padding:2px 8px" title="Modifier la tâche" onclick="openTache('${t.id}')">✎</button>`:''}
   </div>`;
+}
+/* Relance faite depuis la tâche : notée sur la fiche (historique, « jours sans nouvelle »), tâche cochée, suivante prévue */
+function relanceTache(id,moyen,rester){
+  const t=TACHES.find(x=>x.id===id);if(!t)return;const l=LEADS.find(x=>x.id===t.leadId);
+  if(moyen==='SMS'&&l){const num=telSmsPf(l.tel);if(!num){toast('Pas de numéro de portable pour ce client.','⚠️');return;}
+    setTimeout(()=>{location.href='sms:'+num+(/android/i.test(navigator.userAgent)?'?':'&')+'body='+encodeURIComponent(texteRelance(l));},50);}
+  if(l)(l.relances=l.relances||[]).push({le:new Date().toISOString(),moyen,par:session.id});
+  t.fait=true;t.faitLe=new Date().toISOString();
+  logAct('Relance ('+moyen+')',l?l.nom:t.titre);saveStore();majPastilles();
+  if(!rester)toast('Relance notée. Laissez un mot sur la fiche si besoin.','✓');
+  rafraichirVue();if(typeof majJournee==='function')majJournee();
 }
 VIEWS.taches=function(){
   const dir=session.role==='direction',auj=todayISO();
@@ -6267,6 +6306,7 @@ function cocherTache(id){
   const t=TACHES.find(x=>x.id===id);if(!t)return;
   t.fait=!t.fait;t.faitLe=t.fait?new Date().toISOString():'';
   if(t.fait)logAct('Tâche faite',t.titre);
+  if(t.fait&&t.auto==='relance'){const l=LEADS.find(x=>x.id===t.leadId);if(l)(l.relances=l.relances||[]).push({le:t.faitLe,moyen:'tâche',par:session.id});}
   saveStore();majPastilles();
   if(document.getElementById('modal-bd').classList.contains('open')&&_leadOuvert&&t.leadId===_leadOuvert)openLeadDetail(_leadOuvert);
   else if(document.getElementById('modal-bd').classList.contains('open'))closeModal();
@@ -6287,6 +6327,7 @@ function openTache(id,pre){
     </div>
     <div class="field"><label>Notes</label><textarea id="tf-note" rows="3">${esc(d.note||'')}</textarea></div>`,
     `${t?`<button class="btn btn-ghost" style="margin-right:auto;color:var(--rouge)" onclick="supprimerTache('${t.id}')">Supprimer</button>
+      ${t.leadId&&LEADS.some(x=>x.id===t.leadId)?`<button class="btn btn-primary" onclick="openLeadDetail(${t.leadId})">👤 Fiche client</button>`:''}
       ${!t.fait&&t.date?`<button class="btn btn-outline" onclick="openReport('${t.id}')">📅 Reporter</button>`:''}
       <button class="btn btn-outline" onclick="cocherTache('${t.id}')">${t.fait?'↩ Pas faite':'✓ Faite'}</button>`:'<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>'}
      <button class="btn btn-primary" onclick="enregistrerTache(${t?`'${t.id}'`:'null'})">Enregistrer</button>`);
@@ -6318,7 +6359,7 @@ function htmlTachesLead(l){
   const L=TACHES.filter(t=>t.leadId===l.id).sort((a,b)=>(a.fait-b.fait)||(a.date||'9999').localeCompare(b.date||'9999'));
   return `<div class="sec-lbl" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center">Tâches${L.length?' ('+L.filter(t=>!t.fait).length+' à faire)':''}
       <button class="btn btn-outline btn-sm" style="text-transform:none;letter-spacing:0" onclick="openTache(null,{leadId:${l.id},pour:'${l.commercialId||session.id}',date:'${todayISO()}'})">+ Tâche</button></div>
-    ${L.length?`<div style="margin-bottom:8px">${L.map(t=>ligneTache(t,session.role==='direction')).join('')}</div>`:''}`;
+    ${L.length?`<div style="margin-bottom:8px">${L.map(t=>ligneTache(t,session.role==='direction',true)).join('')}</div>`:''}`;
 }
 
 /* ═══════════ SUIVI RH (direction seulement) ═══════════
@@ -7448,7 +7489,7 @@ function htmlJourneePf(){
           ${(ld.devis||[]).length?`<button class="btn btn-outline btn-sm" onclick="ouvrirDevisPdf(${ld.id})">Devis PDF</button>`:''}
         </div></div></div>`;
   }).join('');
-  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?htmlTachesJour(1):htmlLeadsArappeler()+htmlTachesJour()+htmlRappels()+htmlRelances()}`,
+  return card('Ma journée',dec?'Demain':'Aujourd’hui',`${onglets}<div style="margin-top:12px">${items||emptyMini(`Aucun rendez-vous ${dec?'demain':'aujourd’hui'}.`)}</div>${dec?htmlTachesJour(1):htmlLeadsArappeler()+htmlTachesJour()+htmlRappels()}`,
     `<button class="btn btn-outline btn-sm" onclick="go('agenda')">Agenda</button>`);
 }
 
