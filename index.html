@@ -2522,7 +2522,7 @@ function renderLeadsTable(){
     ${showCom?'<th>Commercial</th>':''}<th>Source</th><th></th></tr></thead><tbody>
     ${list.map(l=>{
       return `<tr onclick="openLeadDetail(${l.id})" style="cursor:pointer">
-        <td><div class="t-main">${esc(l.nom)}</div><div class="t-sub">${esc(l.tel)} · ${esc(l.ville)}</div></td>
+        <td><div class="t-main">${esc(l.nom)}</div><div class="t-sub">${esc(fmtTel(l.tel))} · ${esc(l.ville)}</div></td>
         <td class="nowrap">${prestDot(l.prestation)}${esc(prestL(l))}</td>
         <td class="right money">${fmtMoney(l.montant)}</td>
         <td><span class="chip ${stageChipCls(l.stage)}"><span class="dot"></span>${esc(stage(l.stage).label)}</span></td>
@@ -2818,7 +2818,7 @@ function showDuplicateWarning(dup){
   </div>
   <div class="card" style="margin:0"><div class="card-bd">
     <div class="t-main">${esc(l.nom)}</div>
-    <div class="t-sub">${esc(l.tel)} · ${esc(l.ville)} · ${prestL(l)}</div>
+    <div class="t-sub">${esc(fmtTel(l.tel))} · ${esc(l.ville)} · ${prestL(l)}</div>
     <div class="t-sub">Étape : ${esc(stage(l.stage).label)}${com?' · '+esc(com.name):''}</div>
   </div></div>`;
   const foot=`<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>
@@ -2925,7 +2925,7 @@ function openLeadDetail(id){
     <div class="tbl-wrap"><table><tbody>
       <tr><td class="muted" style="width:120px">Nom</td><td><div class="cp-cell"><span class="t-main">${esc(l.nom)}</span>${btnCopie(l.nom,'Copier le nom')}</div></td></tr>
       ${lignesEntreprise(l).map(([k,v])=>`<tr><td class="muted">${esc(k)}</td><td><div class="cp-cell"><span>${esc(v)}</span>${btnCopie(k==='SIREN'?chiffres(v):v,'Copier : '+k)}</div></td></tr>`).join('')}
-      <tr><td class="muted">Téléphone</td><td><div class="cp-cell"><span class="t-main">${esc(l.tel)||'—'}</span>${btnCopie(l.tel,'Copier le téléphone')}</div></td></tr>
+      <tr><td class="muted">Téléphone</td><td><div class="cp-cell">${l.tel?`<a class="t-main" style="color:inherit;text-decoration:none" href="tel:${esc(String(l.tel).replace(/[^+\d]/g,''))}">${esc(fmtTel(l.tel))}</a>`:'<span class="t-main">—</span>'}${btnCopie(l.tel,'Copier le téléphone')}</div></td></tr>
       <tr><td class="muted">E-mail</td><td><div class="cp-cell"><span>${esc(l.email)||'—'}</span>${btnCopie(l.email,'Copier l’e-mail')}</div></td></tr>
       <tr><td class="muted">Adresse</td><td><div class="cp-cell">${lienEarth(l)?`<a href="${esc(lienEarth(l))}" target="_blank" rel="noopener" title="Voir dans Google Earth" style="color:var(--bleu);text-decoration:none">${esc(l.adresse)||esc(l.ville)}<br><span class="muted">${esc(l.cp)} ${esc(l.ville)}</span><br><span style="font-size:11.5px;font-weight:600">🌍 Voir dans Google Earth</span></a>`:'<span>—</span>'}${btnCopie([l.adresse,[l.cp,l.ville].filter(Boolean).join(' ')].filter(Boolean).join(', '),'Copier l’adresse')}</div></td></tr>
       <tr><td class="muted">Prestation</td><td>${prestDot(l.prestation)}${esc(prestL(l))}</td></tr>
@@ -5687,7 +5687,7 @@ VIEWS.equipe=function(){
       ${list.map(t=>`<tr>
         <td><div class="who"><span class="ava" style="background:${roleInfo(t.role).color}">${initials(t.name)}</span><span class="t-main">${esc(t.name)}</span></div></td>
         <td><span class="pill-role pr-${roleInfo(t.role).cls}">${esc(roleInfo(t.role).short)}</span></td>
-        <td class="muted">${esc(t.email)}${t.tel?'<br>'+esc(t.tel):''}</td>
+        <td class="muted">${esc(t.email)}${t.tel?'<br>'+esc(fmtTel(t.tel)):''}</td>
         <td class="muted">${esc(t.secteur||'—')}</td>
         ${isDir?`<td class="right nowrap">
           <button class="ic-btn" style="width:32px;height:32px" onclick="openTeamForm('${t.id}')" title="Modifier">${icon('edit',15)}</button>
@@ -6148,6 +6148,14 @@ function resetData(){
 /* Formulaire prospect figé le temps d'un avertissement « doublon » (la fenêtre remplace le formulaire) */
 let _formFige=null;
 function figerFormLead(){_formFige={};document.querySelectorAll('[id^="lf-"]').forEach(e=>{if('value' in e)_formFige[e.id]=e.value;});}
+/* Téléphone lisible : 0633068384 → 06 33 06 83 84 ; +33633068384 → +33 6 33 06 83 84 (affichage seulement) */
+function fmtTel(t){
+  const brut=String(t||'').trim(),c=brut.replace(/[^\d+]/g,'');
+  if(/^0\d{9}$/.test(c))return c.replace(/(\d{2})(?=\d)/g,'$1 ');
+  if(/^\+33\d{9}$/.test(c))return '+33 '+c.slice(3,4)+' '+c.slice(4).replace(/(\d{2})(?=\d)/g,'$1 ');
+  if(/^0033\d{9}$/.test(c))return '+33 '+c.slice(4,5)+' '+c.slice(5).replace(/(\d{2})(?=\d)/g,'$1 ');
+  return brut;
+}
 function val(id){const e=document.getElementById(id);if(e)return e.value;return _formFige&&id in _formFige?_formFige[id]:'';}
 function setVal(id,v){const e=document.getElementById(id);if(e)e.value=v;}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
@@ -7149,7 +7157,7 @@ function htmlEntATraiter(){
       <div class="ent-tete">
         <div style="min-width:0"><div class="ent-nom" onclick="openEntrantForm(${e.id})" title="Modifier les coordonnées">${esc(e.nom||'Sans nom')}</div>
           <div class="t-sub">${esc([e.ville||e.cp,e.email].filter(Boolean).join(' · '))}</div></div>
-        ${tel?`<a class="ent-tel" href="tel:${esc(tel)}" onclick="entAppelLance(${e.id})">📞 ${esc(e.tel)}</a>`:`<span class="chip chip-ambre">Pas de téléphone</span>`}
+        ${tel?`<a class="ent-tel" href="tel:${esc(tel)}" onclick="entAppelLance(${e.id})">📞 ${esc(fmtTel(e.tel))}</a>`:`<span class="chip chip-ambre">Pas de téléphone</span>`}
       </div>
       ${dbl?`<div style="margin-top:6px"><span class="chip chip-ambre">⚠️ Déjà connu : ${dbl.type==='lead'?`prospect « ${esc(dbl.l.nom)} » (${esc(leadComNames(dbl.l))})`:`autre demande « ${esc(dbl.x.nom)} »`}</span></div>`:''}
       ${msg?`<div class="ent-msg ent-replie" onclick="this.classList.toggle('ent-replie')" title="Toucher pour tout afficher">${esc(msg)}</div>`:''}
@@ -7238,7 +7246,7 @@ function openEntCarte(id){
   openModal(e.nom||'Sans nom',`${srcLabel(e.source)} · reçu ${recu.toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})} à ${hTxt(recu)}`,`
     <div class="ent-tete" style="margin-top:0">
       <div class="t-sub">${esc([[e.adresse,e.cp,e.ville].filter(Boolean).join(' '),e.email].filter(Boolean).join(' · '))||'—'}</div>
-      ${tel?`<a class="ent-tel" href="tel:${esc(tel)}">📞 ${esc(e.tel)}</a>`:`<span class="chip chip-ambre">Pas de téléphone</span>`}</div>
+      ${tel?`<a class="ent-tel" href="tel:${esc(tel)}">📞 ${esc(fmtTel(e.tel))}</a>`:`<span class="chip chip-ambre">Pas de téléphone</span>`}</div>
     ${dbl?`<div style="margin-top:8px"><span class="chip chip-ambre">⚠️ Déjà connu : ${dbl.type==='lead'?`prospect « ${esc(dbl.l.nom)} » (${esc(leadComNames(dbl.l))})`:`autre demande « ${esc(dbl.x.nom)} »`}</span></div>`:''}
     ${msg?`<div class="ent-msg" style="max-height:none">${esc(msg)}</div>`:''}
     ${T.length?`<div class="t-sub" style="margin-top:8px">📵 ${T.map(t=>new Date(t.le).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric'})+' '+hTxt(new Date(t.le))).join(' · ')}</div>`:''}
