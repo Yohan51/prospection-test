@@ -4240,7 +4240,6 @@ VIEWS.agenda=function(){
         ${session.role==='direction'?`<select class="ag-sel" onchange="AG.com=this.value;renderAgenda()"><option value="tous">Toute l’équipe</option>${vendeurs().map(c=>`<option value="${c.id}" ${AG.com===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`:''}
         <button class="btn btn-primary btn-sm" onclick="agPlusRdv()">+ RDV</button>
         ${session.role==='direction'&&entATraiter().length?`<button class="btn btn-outline btn-sm" style="border-color:var(--ambre);color:#9A5B00" onclick="agPlusRdv()" title="Positionner le R1 d’un lead entrant">📥 ${entATraiter().length} lead${entATraiter().length>1?'s':''} à positionner</button>`:''}
-        <button class="btn btn-outline btn-sm" onclick="openTache(null,{date:AG.vue==='jour'&&AG.ref?agIso(new Date(AG.ref)):todayISO()})">+ Tâche</button>
         <button class="btn btn-outline btn-sm" onclick="openAgendasPerso()" title="Afficher vos agendas personnels (iCloud, Google…)">📅 Agendas</button>
         <div class="seg">${vues.map(([k,t])=>`<button class="${AG.vue===k?'on':''}" onclick="agVue('${k}')">${t}</button>`).join('')}</div>
       </div>
@@ -4295,7 +4294,7 @@ function renderAgenda(){
         <span class="ag-h">${esc(r.heure||'')} · ${r.type==='Autre'?'':r.type}${r.fait?' ✓':''}${com?' · '+esc(com.name.split(' ')[0]):''}</span>
         <span class="ag-n">${r.type==='Autre'?esc(r.titre||'Rendez-vous')+(l.nom?' – '+esc(l.nom):''):(l.typeClient?'🏢 ':'')+esc(l.nom||'Prospect supprimé')}</span>${haut>44&&l.ville?`<span class="ag-v">${esc(l.ville)}</span>`:''}</button>`;
     }).join('');
-    const tj=tachesAgenda().filter(t=>t.date&&((t.date===iso&&(t.fait||iso>=auj))||(iso===auj&&t.date<auj&&!t.fait)));   /* tâche en retard : reportée sur aujourd'hui */
+    const tj=[];   /* les tâches ne s'affichent plus dans l'agenda (illisible avec toute l'équipe) : voir Mes tâches / Ma journée */
     const rp=rappels.filter(x=>x.c.rappel===iso),pjour=persoJour.filter(x=>x.jour<=iso&&x.jourFin>=iso);
     const j=agJour(iso),libre=Math.max(0,10-liste.reduce((t,r)=>{const d=debutRdv(r),hh=d.getHours()+d.getMinutes()/60;return t+(hh<19&&hh>=9?Math.min(r.duree||60,(19-hh)*60)/60:0);},0));
     return {iso,j,liste,evts,rp,tj,libre,pjour,occupe:pj.length+pjour.length};
