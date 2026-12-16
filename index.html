@@ -1427,14 +1427,18 @@ async function effacerAppareil(){
     <p style="line-height:1.5">La direction a déconnecté cet appareil. Ses données ont été effacées.<br>Pour vous reconnecter, demandez un nouveau code à la direction.</p>
     <button onclick="location.reload()" style="margin-top:16px;padding:12px 22px;border-radius:999px;border:0;background:#0C508C;color:#fff;font-weight:600;font-size:15px">Revenir à la connexion</button></div>`;
 }
-const CLE_VERROU=STORE_KEY+'_verrou',VERROU_DELAIS=[1,5,15,30];
+const CLE_VERROU=STORE_KEY+'_verrou',VERROU_DELAIS=[1,5,15,30,60,120];
 function lireVerrou(){try{return JSON.parse(localStorage.getItem(CLE_VERROU)||'null');}catch(e){return null;}}
 function garderVerrou(v){try{localStorage.setItem(CLE_VERROU,JSON.stringify(v));}catch(e){}}
 async function hacherPin(pin,sel){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sel+':'+pin));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),deb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
 async function biometrieDispo(){try{return !!(window.PublicKeyCredential&&await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable());}catch(e){return false;}}
 let _verrouille=false,_derniereActivite=Date.now(),_cacheLe=0;
-['pointerdown','keydown','touchstart','wheel'].forEach(ev=>addEventListener(ev,()=>{_derniereActivite=Date.now();},{passive:true,capture:true}));
+/* Dernière activité gardée sur l'appareil : actualiser la page ou rouvrir l'appli peu après ne redemande pas le code */
+const CLE_VERROU_VU=STORE_KEY+'_verrouVu';
+function noterActivite(){_derniereActivite=Date.now();if(!_verrouille)try{localStorage.setItem(CLE_VERROU_VU,String(_derniereActivite));}catch(e){}}
+['pointerdown','keydown','touchstart','wheel'].forEach(ev=>addEventListener(ev,()=>{if(Date.now()-_derniereActivite>5000||!_verrouille)noterActivite();},{passive:true,capture:true}));
+addEventListener('pagehide',()=>{if(!_verrouille)noterActivite();});
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState==='hidden')_cacheLe=Date.now();
   else if(_cacheLe&&Date.now()-_cacheLe>delaiVerrou())verrouiller();
@@ -1445,7 +1449,10 @@ function delaiVerrou(){const v=lireVerrou();return ((v&&VERROU_DELAIS.includes(v
 function verrouAuDemarrage(){
   if(!session||!synchroActive())return;
   const v=lireVerrou();
-  if(v&&v.hash)verrouiller(true);else setTimeout(()=>choisirCodeVerrou(true),600);
+  if(!(v&&v.hash)){setTimeout(()=>choisirCodeVerrou(true),600);return;}
+  let vu=0;try{vu=+localStorage.getItem(CLE_VERROU_VU)||0;}catch(e){}
+  if(vu&&Date.now()-vu<delaiVerrou()){_derniereActivite=vu;return;}   /* simple actualisation ou retour rapide : pas de code */
+  verrouiller(true);
 }
 function verrouiller(auDemarrage){
   const v=lireVerrou();if(!session||!synchroActive()||!v||!v.hash||_verrouille)return;
@@ -1462,7 +1469,7 @@ function verrouiller(auDemarrage){
   setTimeout(()=>{const i=document.getElementById('vr-pin');if(i&&!v.bio)i.focus();},150);
   if(v.bio&&!auDemarrage)setTimeout(deverrouillerBio,300);
 }
-function ouvrirVerrou(){_verrouille=false;_derniereActivite=Date.now();const o=document.getElementById('verrou');if(o){o.classList.remove('on');o.innerHTML='';}document.body.classList.remove('verrouille');}
+function ouvrirVerrou(){_verrouille=false;noterActivite();const o=document.getElementById('verrou');if(o){o.classList.remove('on');o.innerHTML='';}document.body.classList.remove('verrouille');}
 async function deverrouillerPin(){
   const i=document.getElementById('vr-pin'),v=lireVerrou();if(!i||!v)return;
   const pin=i.value.trim();if(!pin)return;
@@ -1503,7 +1510,7 @@ async function choisirCodeVerrou(obligatoire){
     <p class="muted" style="font-size:13px;line-height:1.55;margin-bottom:12px">L’appli contient les coordonnées de vos clients${session&&session.role==='direction'?', la trésorerie et le suivi RH':''}. Si ce téléphone est perdu ou prêté, ce code les protège. Il est propre à cet appareil.</p>
     <div class="row2"><div class="field"><label>Nouveau code (4 à 6 chiffres)</label><input id="cv-1" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password"></div>
     <div class="field"><label>Confirmez le code</label><input id="cv-2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password"></div></div>
-    <div class="field"><label>Verrouiller après</label><select id="cv-delai">${VERROU_DELAIS.map(m=>`<option value="${m}" ${(v.delai||5)===m?'selected':''}>${m} minute${m>1?'s':''} sans utilisation</option>`).join('')}</select></div>
+    <div class="field"><label>Verrouiller après</label><select id="cv-delai">${VERROU_DELAIS.map(m=>`<option value="${m}" ${(v.delai||5)===m?'selected':''}>${m>=60?(m/60)+' h':m+' minute'+(m>1?'s':'')} sans utilisation</option>`).join('')}</select></div>
     ${bio?`<label class="flex gap" style="align-items:center;font-size:14px;margin-top:6px"><input type="checkbox" id="cv-bio" ${v.bio||!v.hash?'checked':''}> Déverrouiller aussi avec Face ID, Touch ID ou l’empreinte</label>`:''}`,
     `${obligatoire?'':'<button class="btn btn-ghost" onclick="closeModal()">Annuler</button>'}<button class="btn btn-primary" onclick="enregistrerCodeVerrou()">Enregistrer</button>`);
   const bd=document.getElementById('modal-bd');if(obligatoire&&bd)bd.dataset.obligatoire='1';
@@ -7564,7 +7571,8 @@ function unionCommentaires(a,b){
   return [...m.values()].sort((x,y)=>String(x.le).localeCompare(String(y.le))||String(x.id).localeCompare(String(y.id)));
 }
 const commentairesActifs=l=>(l.commentaires||[]).filter(c=>!c.supprime).sort((x,y)=>String(y.le).localeCompare(String(x.le)));
-const rappelEnCours=l=>commentairesActifs(l).find(c=>c.rappel&&!c.rappelFait)||null;
+/* Prospect perdu (dossier « Sans suite ») : plus de rappel, nulle part (Ma journée, agenda, abonnement). Rétabli : le rappel revient. */
+const rappelEnCours=l=>l.anonymise||stage(l.stage).lost?null:commentairesActifs(l).find(c=>c.rappel&&!c.rappelFait)||null;
 function dateRappelTxt(d){const j=Math.round((new Date(d+'T00:00')-new Date(todayISO()+'T00:00'))/864e5);
   return j<0?`en retard (${fmtDate(d)})`:j===0?'aujourd’hui':j===1?'demain':'le '+fmtDate(d);}
 function htmlSuiviLead(l){
