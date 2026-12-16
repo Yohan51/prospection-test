@@ -17,7 +17,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-VERSION = '1.19.0'
+VERSION = '1.20.0'
 DATA = os.environ.get('SUBLIME_DATA', '/var/lib/sublime-synchro')
 COMPTES = os.path.join(DATA, 'comptes.json')
 HOTE = os.environ.get('SUBLIME_HOTE', '127.0.0.1')
@@ -1160,6 +1160,91 @@ def boucle_google():
                 pass
 
 
+# ── Météo du secteur (MET Norway, licence CC BY 4.0 : usage commercial permis, source citée) ──
+# Le Pi interroge le service pour tout le monde (identification et cache demandés par MET Norway), au plus une fois
+# par heure, et renvoie un résumé par jour : icône, températures, pluie, probabilité, rafales.
+METEO_LIEU = (48.983, 4.333)                     # Saint-Martin-sur-le-Pré
+METEO_UA = 'SublimeToit-plateforme/1.0 (+https://sublime-toit.fr; changuion.yohan@sublime-toit.fr)'
+_meteo = {'le': 0, 'expire': 0, 'donnees': None, 'modifie': None}
+_meteo_verrou = threading.Lock()
+
+
+def meteo_symbole(code):
+    c = (code or '').split('_')[0]
+    for cle, ico, lib in (('thunder', '⛈️', 'Orage'), ('snow', '🌨️', 'Neige'), ('sleet', '🌨️', 'Neige fondue'),
+                          ('heavyrain', '🌧️', 'Forte pluie'), ('showers', '🌦️', 'Averses'), ('lightrain', '🌦️', 'Pluie faible'),
+                          ('rain', '🌧️', 'Pluie'), ('fog', '🌫️', 'Brouillard'), ('partlycloudy', '⛅', 'Éclaircies'),
+                          ('fair', '🌤️', 'Plutôt beau'), ('clearsky', '☀️', 'Ensoleillé'), ('cloudy', '☁️', 'Couvert')):
+        if cle in c:
+            return ico, lib
+    return '·', ''
+
+
+def resumer_meteo(j):
+    """Prévisions MET Norway (pas horaire puis 6 h) → un résumé par jour, heure de Paris."""
+    from zoneinfo import ZoneInfo
+    paris, jours = ZoneInfo('Europe/Paris'), {}
+    for t in (j.get('properties') or {}).get('timeseries') or []:
+        try:
+            dt = datetime.fromisoformat(t['time'].replace('Z', '+00:00')).astimezone(paris)
+        except (KeyError, ValueError):
+            continue
+        iso, d = dt.date().isoformat(), t.get('data') or {}
+        inst = (d.get('instant') or {}).get('details') or {}
+        j1, j6 = d.get('next_1_hours') or {}, d.get('next_6_hours') or {}
+        x = jours.setdefault(iso, {'tx': None, 'tn': None, 'mm': 0.0, 'pp': 0, 'raf': 0.0, 'sym': None, 'h': 99})
+        temp = inst.get('air_temperature')
+        if temp is not None:
+            x['tx'] = temp if x['tx'] is None else max(x['tx'], temp)
+            x['tn'] = temp if x['tn'] is None else min(x['tn'], temp)
+        x['raf'] = max(x['raf'], (inst.get('wind_speed_of_gust') or inst.get('wind_speed') or 0) * 3.6)
+        suite = j1 if j1 else j6
+        det = suite.get('details') or {}
+        x['mm'] += det.get('precipitation_amount') or 0
+        x['pp'] = max(x['pp'], det.get('probability_of_precipitation') or 0)
+        sym = (suite.get('summary') or {}).get('symbol_code')
+        if sym and abs(dt.hour - 12) < x['h']:          # le ciel de la mi-journée résume la journée
+            x['sym'], x['h'] = sym, abs(dt.hour - 12)
+    out = {}
+    for iso, x in jours.items():
+        if x['tx'] is None:
+            continue
+        ico, lib = meteo_symbole(x['sym'])
+        out[iso] = {'ico': ico, 'lib': lib, 'tx': round(x['tx']), 'tn': round(x['tn']), 'mm': round(x['mm'], 1),
+                    'pp': round(x['pp']), 'raf': round(x['raf']), 'orage': 'thunder' in (x['sym'] or '')}
+    return out
+
+
+def meteo_secteur():
+    with _meteo_verrou:
+        if _meteo['donnees'] is not None and time.time() < max(_meteo['expire'], _meteo['le'] + 1800):
+            return _meteo['donnees']
+        url = 'https://api.met.no/weatherapi/locationforecast/2.0/complete?lat=%.4f&lon=%.4f' % METEO_LIEU
+        req = urllib.request.Request(url, headers={'User-Agent': METEO_UA, 'Accept-Encoding': 'gzip'})
+        if _meteo['modifie']:
+            req.add_header('If-Modified-Since', _meteo['modifie'])
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:
+                brut = r.read()
+                if r.headers.get('Content-Encoding') == 'gzip':
+                    import gzip
+                    brut = gzip.decompress(brut)
+                _meteo['donnees'] = resumer_meteo(json.loads(brut))
+                _meteo['modifie'] = r.headers.get('Last-Modified')
+                try:
+                    from email.utils import parsedate_to_datetime
+                    _meteo['expire'] = parsedate_to_datetime(r.headers.get('Expires')).timestamp()
+                except (TypeError, ValueError):
+                    _meteo['expire'] = time.time() + 3600
+        except urllib.error.HTTPError as e:
+            if e.code != 304:
+                _meteo['erreur'] = str(e)[:200]
+        except (OSError, ValueError) as e:
+            _meteo['erreur'] = str(e)[:200]
+        _meteo['le'] = time.time()
+        return _meteo['donnees'] or {}
+
+
 # ── Appareils : dernier passage de chaque appareil, et déconnexion à distance par la direction ──
 APPAREIL_OK = re.compile(r'^[A-Za-z0-9_-]{4,64}$')
 _appareils_verrou, _appareils_vu = threading.Lock(), {}
@@ -1330,6 +1415,8 @@ class Gestion(BaseHTTPRequestHandler):
                                        'email': c.get('email', ''), 'tel': c.get('tel', '')})
         if parts == ['equipe']:
             return self.repondre(200, {'equipe': [{k: x.get(k, '') for k in ('id', 'nom', 'role', 'email', 'tel')} for x in comptes() if x.get('role') != 'relais']})
+        if parts == ['pf', 'meteo']:
+            return self.repondre(200, {'jours': meteo_secteur(), 'source': 'MET Norway (CC BY 4.0)', 'lieu': 'Saint-Martin-sur-le-Pré'})
         if parts == ['pf', 'appareils']:
             if c.get('role') != 'direction':
                 return self.repondre(403, {'erreur': 'Réservé à la direction'})

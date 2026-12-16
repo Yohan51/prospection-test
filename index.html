@@ -635,6 +635,10 @@ body.verrouille #app{filter:blur(14px);}
 #vr-perso{letter-spacing:normal;font-size:17px;}
 .vr-err{min-height:18px;font-size:12.5px;color:var(--rouge);text-align:center;}
 .vr-oubli{font-size:13px;margin-top:4px;color:var(--bleu);}
+.mto{display:block;font-size:11.5px;font-weight:600;color:var(--ardoise);margin-top:2px;white-space:nowrap;}
+.mto small{font-weight:500;font-size:10.5px;color:var(--gris);}
+.mto-bad{color:var(--rouge);}
+.mto-bad small{color:var(--rouge);}
 .modal-bd{position:fixed;inset:0;background:rgba(19,41,61,.52);backdrop-filter:blur(2px);z-index:650;display:none;align-items:center;justify-content:center;padding:18px;}
 .modal-bd.open{display:flex;}
 .modal{background:var(--blanc);border-radius:var(--r-l);width:100%;max-width:580px;max-height:92vh;display:flex;flex-direction:column;box-shadow:var(--ombre-l);animation:pop .22s cubic-bezier(.3,1.3,.6,1);}
@@ -1786,6 +1790,33 @@ let _equipeVue=false;   /* l'équipe est relue à chaque ouverture de l'appli, p
 let _syncEnCours=null,_syncMinuterie=null,_aRafraichir=false;
 function planifierSynchro(ms){if(!synchroActive()||!session)return;clearTimeout(_syncMinuterie);_syncMinuterie=setTimeout(()=>synchroniser(),ms||4000);}
 function rienDOuvert(){return !document.getElementById('modal-bd').classList.contains('open')&&!document.querySelector('.r1-screen.open')&&!document.querySelector('#draw-screen.open');}
+/* ═══════════ MÉTÉO ═══════════
+   Prévisions du secteur (Saint-Martin-sur-le-Pré) fournies par le Pi, qui interroge MET Norway (licence CC BY 4.0,
+   usage commercial permis, source citée) au plus une fois par heure. Sur l'appareil : mémorisées 1 h.
+   « Toiture déconseillée » : pluie probable (≥ 60 % ou ≥ 2 mm), rafales ≥ 50 km/h ou orage. */
+const CLE_METEO=STORE_KEY+'_meteo';
+let METEO=null,_meteoEnCours=false;
+try{METEO=JSON.parse(localStorage.getItem(CLE_METEO)||'null');if(METEO&&!METEO.v2)METEO=null;}catch(e){}
+function chargerMeteo(){
+  if(_meteoEnCours||!navigator.onLine||!synchroActive())return;
+  if(METEO&&Date.now()-METEO.le<3600e3)return;
+  _meteoEnCours=true;
+  appelServeur('/pf/meteo',{delai:20000}).then(r=>r.json()).then(j=>{
+    if(!j||!j.jours||!Object.keys(j.jours).length)return;
+    METEO={v2:1,le:Date.now(),jours:j.jours,source:j.source};try{localStorage.setItem(CLE_METEO,JSON.stringify(METEO));}catch(e){}
+    if(['agenda','mon-planning','planning'].includes(currentView()))rafraichirVue();
+  }).catch(()=>{}).finally(()=>{_meteoEnCours=false;});
+}
+function meteoDeconseille(m){return m&&((m.pp||0)>=60||(m.mm||0)>=2||(m.raf||0)>=50||m.orage);}
+/* Petit bloc pour l'en-tête d'un jour : icône, température max, pluie/vent si notable */
+function meteoJour(iso,compact){
+  if(!METEO||!METEO.jours)return'';const m=METEO.jours[iso];if(!m)return'';
+  const bad=meteoDeconseille(m),det=[];
+  if((m.pp||0)>=30||(m.mm||0)>=1)det.push('💧'+((m.pp||0)>=30?m.pp+'%':m.mm+' mm'));
+  if((m.raf||0)>=40)det.push('💨'+Math.round(m.raf));
+  const titre=`${m.lib||''} · ${m.tn}° / ${m.tx}° · pluie ${m.mm} mm (${m.pp} %) · rafales ${m.raf} km/h${bad?' · Toiture déconseillée':''} — Saint-Martin-sur-le-Pré · ${METEO.source||'MET Norway'}`;
+  return `<span class="mto${bad?' mto-bad':''}" title="${esc(titre)}">${m.ico} ${m.tx}°${!compact&&det.length?' <small>'+det.join(' ')+'</small>':''}</span>`;
+}
 function rafraichirVue(){
   if(!session)return;
   if(!rienDOuvert()){_aRafraichir=true;return;}
@@ -4219,6 +4250,7 @@ VIEWS.agenda=function(){
 VIEW_AFTER.agenda=function(){renderAgenda();};
 
 function renderAgenda(){
+  chargerMeteo();
   const box=document.getElementById('agenda-body');if(!box)return;
   document.querySelectorAll('.ag-barre .seg button').forEach(b=>b.classList.toggle('on',b.getAttribute('onclick').includes(`'${AG.vue}'`)));
   if(AG.vue==='liste'){const t=document.getElementById('ag-titre');if(t)t.textContent='';return renderAgendaListe(box);}
@@ -4271,7 +4303,7 @@ function renderAgenda(){
   const maint=new Date(),ligneMaint=jours.includes(auj)&&maint.getHours()>=h0&&maint.getHours()<h1?((maint.getHours()-h0)+maint.getMinutes()/60)*H:null;
   box.innerHTML=`<div class="ag-cal" style="--h:${H}px;--n:${jours.length}">
     <div class="ag-tete"><div class="ag-gout"></div>${cols.map(c=>`<div class="ag-jt${c.iso===auj?' auj':''}${c.iso<auj?' passe':''}" onclick="AG.ref=agJour('${c.iso}');agVue('jour')">
-      <span class="ag-js">${c.j.toLocaleDateString('fr-FR',{weekday:'short'}).replace('.','')}</span><span class="ag-jn">${c.j.getDate()}</span>
+      <span class="ag-js">${c.j.toLocaleDateString('fr-FR',{weekday:'short'}).replace('.','')}</span><span class="ag-jn">${c.j.getDate()}</span>${meteoJour(c.iso,agMobile()&&jours.length>3)}
       <span class="ag-jl">${c.liste.length?c.liste.length+' RDV':c.iso<auj?'':c.occupe?'':'libre'}</span></div>`).join('')}</div>
     ${cols.some(c=>c.rp.length||c.pjour.length||c.tj.length)?`<div class="ag-rappels"><div class="ag-gout ag-gl">Journée</div>${cols.map(c=>`<div class="ag-rc">${c.pjour.map(x=>{const qui=session.role==='direction'&&x.pour!==session.id?teamMember(x.pour):null;return `<button class="ag-rp ag-rp-perso" style="--c:${qui?agCouleur(x.pour):'#7A8794'}" onclick="agOuvrirPerso('${x.id}')" title="${esc(x.titre)}">${x.prive?'🔒 ':''}${qui?esc(qui.name.split(' ')[0])+' · ':''}${esc(x.titre)}</button>`;}).join('')}${c.rp.map(x=>`<button class="ag-rp" onclick="openLeadDetail(${x.l.id})" title="${esc(x.c.texte||'')}">📞 ${esc(x.l.nom)}</button>`).join('')}${c.tj.map(t=>`<button class="ag-rp ag-rp-tache${t.fait?' fait':''}${!t.fait&&t.date<auj?' retard':''}" onclick="ouvrirTache('${t.id}')" title="${esc(t.titre)}">${t.fait?'☑':'☐'} ${t.heure?esc(t.heure)+' ':''}${session.role==='direction'&&t.pour!==session.id&&teamMember(t.pour)?esc(teamMember(t.pour).name.split(' ')[0])+' · ':''}${esc(t.titre)}</button>`).join('')}</div>`).join('')}</div>`:''}
     <div class="ag-corps" id="ag-corps">
@@ -4280,7 +4312,7 @@ function renderAgenda(){
         ${heures.map(()=>'<div class="ag-case"></div>').join('')}${c.evts}
         ${c.iso===auj&&ligneMaint!==null?`<div class="ag-maint" style="top:${ligneMaint}px"></div>`:''}</div>`).join('')}
     </div>
-    <p class="muted ag-aide">Touchez un créneau libre pour y planifier un RDV${agMobile()?' · glissez pour changer de jours':''}.</p>
+    <p class="muted ag-aide">Touchez un créneau libre pour y planifier un RDV${agMobile()?' · glissez pour changer de jours':''}.${METEO?' Météo : MET Norway (CC BY 4.0), secteur de Saint-Martin-sur-le-Pré.':''}</p>
   </div>`;
   const corps=document.getElementById('ag-corps');
   if(corps){
@@ -5172,6 +5204,7 @@ VIEWS['mon-planning']=function(){return planningView('mine');};
 VIEW_AFTER['mon-planning']=function(){renderWeek();};
 function shiftWeek(dir){if(dir===0)_weekStart=mondayOf(new Date());else _weekStart=addDays(_weekStart,dir*7);renderWeek();}
 function renderWeek(){
+  chargerMeteo();
   const grid=document.getElementById('week-grid');if(!grid)return;
   const scope=grid.dataset.scope;
   document.getElementById('wk-label').textContent=sameWeekLabel(_weekStart);
@@ -5183,7 +5216,7 @@ function renderWeek(){
     const day=addDays(_weekStart,i);const iso=isoOf(day);
     const dayCh=pool.filter(c=>chantierCoversDay(c,iso));
     html+=`<div class="day-col ${iso===todayIso?'is-today':''} ${i>=5?'weekend':''} ${dayCh.length===0?'is-empty-mobile':''}">
-      <div class="day-hd"><div class="dow">${dows[i]}</div><div class="dnum">${day.getDate()}</div></div>
+      <div class="day-hd"><div class="dow">${dows[i]}</div><div class="dnum">${day.getDate()}</div>${meteoJour(iso)}</div>
       <div class="day-bd">${dayCh.length?dayCh.map(c=>planCard(c,iso)).join(''):'<div class="day-empty">·</div>'}</div>
     </div>`;
   }
